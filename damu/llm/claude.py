@@ -11,7 +11,7 @@ import time
 
 from damu.io.report import ReportDocument
 from damu.llm import prompts
-from damu.llm.base import NULL_AUDIT, AuditLog, LLMError, inline_json_schema, sha256, with_retries
+from damu.llm.base import NULL_AUDIT, AuditLog, CallBudget, LLMError, inline_json_schema, sha256, with_retries
 from damu.llm.schemas import Candidate, Finding, FusionDecision, QAReview, ReportParse
 
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
@@ -19,11 +19,15 @@ DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
 
 class ClaudeReasoner:
     def __init__(self, client=None, model: str = DEFAULT_CLAUDE_MODEL, *, audit: AuditLog = NULL_AUDIT,
-                 send_pdf: bool = False, max_tokens: int = 4096):
+                 send_pdf: bool = False, max_tokens: int = 4096, timeout_s: float = 120.0, max_attempts: int = 3,
+                 budget: CallBudget | None = None):
         if client is None:
             import anthropic  # deferred so offline use needs no SDK/key
 
-            client = anthropic.Anthropic()
+            # SDK retries off: retries are classified, budgeted and audited in with_retries
+            client = anthropic.Anthropic(timeout=timeout_s, max_retries=0)
+        self.max_attempts = max_attempts
+        self.budget = budget
         self.client = client
         self.model = model
         self.audit = audit
@@ -54,7 +58,7 @@ class ClaudeReasoner:
                               response=block.input)
             return result
 
-        return with_retries(call, what=f"Claude {task}")
+        return with_retries(call, what=f"Claude {task}", attempts=self.max_attempts, budget=self.budget)
 
     # -- roles ------------------------------------------------------------------------------
     def parse_report(self, report: ReportDocument) -> ReportParse:

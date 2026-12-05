@@ -32,13 +32,13 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--report", required=True, help="radiology report (.pdf or .txt)")
     r.add_argument("--planning-ct", required=True, help="folder with the RT planning CT series")
     r.add_argument("--out", required=True)
-    r.add_argument("--mode", choices=["auto", "live", "offline"], default="auto",
+    r.add_argument("--mode", choices=["auto", "live", "offline"], default=None,
                    help="auto: use Claude/Gemini when API keys are set, offline stand-ins otherwise")
     r.add_argument("--claude-model", default=None)
     r.add_argument("--gemini-model", default=None)
     r.add_argument("--send-pdf", action="store_true", help="send the raw PDF to Claude (contains PHI; BAA required)")
     r.add_argument("--deformable", action="store_true", help="add B-spline deformable registration")
-    r.add_argument("--coarse-slices", type=int, default=16)
+    r.add_argument("--coarse-slices", type=int, default=None)
     r.add_argument("--no-visual-review", action="store_true")
     r.add_argument("--allow-patient-mismatch", action="store_true")
 
@@ -61,10 +61,21 @@ def main(argv: list[str] | None = None) -> int:
         from damu.fusion.localize import SearchConfig
         from damu.pipeline import PipelineConfig, PipelineError, run_pipeline
 
-        cfg = PipelineConfig(mode=a.mode, claude_model=a.claude_model, gemini_model=a.gemini_model,
-                             send_pdf=a.send_pdf, deformable=a.deformable, visual_review=not a.no_visual_review,
-                             allow_patient_mismatch=a.allow_patient_mismatch,
-                             search=SearchConfig(coarse_slices=a.coarse_slices))
+        from damu.config import get_settings
+
+        overrides = {"mode": a.mode or get_settings().mode, "visual_review": not a.no_visual_review,
+                     "allow_patient_mismatch": a.allow_patient_mismatch}
+        if a.claude_model:
+            overrides["claude_model"] = a.claude_model
+        if a.gemini_model:
+            overrides["gemini_model"] = a.gemini_model
+        if a.send_pdf:
+            overrides["send_pdf"] = True
+        if a.deformable:
+            overrides["deformable"] = True
+        cfg = PipelineConfig.from_settings(get_settings(), **overrides)
+        if a.coarse_slices is not None:
+            cfg.search = SearchConfig(coarse_slices=a.coarse_slices, workers=cfg.search.workers)
         try:
             qa = run_pipeline(a.diag_ct, a.report, a.planning_ct, a.out, cfg)
         except PipelineError as err:

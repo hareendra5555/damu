@@ -6,21 +6,23 @@ import logging
 import os
 import time
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 import SimpleITK as sitk
 
 from damu import __version__
+from damu.config import Settings
 from damu.fusion.localize import SearchConfig, search
 from damu.imaging.anatomy import Anatomy, compute_anatomy, laterality_at
 from damu.imaging.registration import register, transfer_mask
 from damu.imaging.render import overlay_montage, window_for
 from damu.imaging.segmentation import mask_extent_mm, max_axial_diameter_mm, refine_on_planning, segment_lesion
-from damu.io.dicom_io import CTSeries, load_ct_series
+from damu.io.dicom_io import CTSeries, DicomError, load_ct_series
 from damu.io.report import load_report
 from damu.io.rtstruct import RoiSpec, write_rtstruct
-from damu.llm.base import AuditLog, ImageLocalizer, LLMError, ReportReasoner
+from damu.llm.base import AuditLog, CallBudget, ImageLocalizer, LLMError, ReportReasoner
 from damu.llm.schemas import Finding, FusionDecision, QAReview
 
 log = logging.getLogger("damu")
@@ -30,6 +32,10 @@ ROI_COLORS = [(255, 0, 0), (255, 128, 0), (255, 0, 255), (0, 200, 255)]
 
 class PipelineError(RuntimeError):
     pass
+
+
+QA_SCHEMA_VERSION = "1.1"
+ProgressFn = Callable[[str], None]
 
 
 @dataclass
@@ -42,10 +48,25 @@ class PipelineConfig:
     min_cnr: float = 3.0
     allow_patient_mismatch: bool = False
     visual_review: bool = True
+    llm_timeout_s: float = 120.0
+    llm_max_attempts: int = 3
+    max_model_calls: int | None = 200
+    max_localizer_failure_rate: float = 0.25
     search: SearchConfig = field(default_factory=SearchConfig)
 
+    @classmethod
+    def from_settings(cls, s: Settings, **overrides) -> PipelineConfig:
+        cfg = cls(mode=s.mode, claude_model=s.claude_model, gemini_model=s.gemini_model, send_pdf=s.send_pdf,
+                  deformable=s.deformable, min_cnr=s.min_cnr, llm_timeout_s=s.llm_timeout_s,
+                  llm_max_attempts=s.llm_max_attempts, max_model_calls=s.max_model_calls_per_job,
+                  search=SearchConfig(coarse_slices=s.coarse_slices, workers=s.localizer_workers))
+        for k, v in overrides.items():
+            setattr(cfg, k, v)
+        return cfg
 
-def make_providers(cfg: PipelineConfig, audit: AuditLog) -> tuple[ReportReasoner, ImageLocalizer]:
+
+def make_providers(cfg: PipelineConfig, audit: AuditLog,
+                   budget: CallBudget | None = None) -> tuple[ReportReasoner, ImageLocalizer]:
     from damu.llm.offline import ClassicalLocalizer, RuleBasedReasoner
 
     has_claude = bool(os.environ.get("ANTHROPIC_API_KEY"))
@@ -57,13 +78,15 @@ def make_providers(cfg: PipelineConfig, audit: AuditLog) -> tuple[ReportReasoner
     if use_claude:
         from damu.llm.claude import DEFAULT_CLAUDE_MODEL, ClaudeReasoner
 
-        reasoner = ClaudeReasoner(model=cfg.claude_model or DEFAULT_CLAUDE_MODEL, audit=audit, send_pdf=cfg.send_pdf)
+        reasoner = ClaudeReasoner(model=cfg.claude_model or DEFAULT_CLAUDE_MODEL, audit=audit, send_pdf=cfg.send_pdf,
+                                  timeout_s=cfg.llm_timeout_s, max_attempts=cfg.llm_max_attempts, budget=budget)
     else:
         reasoner = RuleBasedReasoner()
     if use_gemini:
         from damu.llm.gemini import DEFAULT_GEMINI_MODEL, GeminiLocalizer
 
-        localizer = GeminiLocalizer(model=cfg.gemini_model or DEFAULT_GEMINI_MODEL, audit=audit)
+        localizer = GeminiLocalizer(model=cfg.gemini_model or DEFAULT_GEMINI_MODEL, audit=audit,
+                                    timeout_s=cfg.llm_timeout_s, max_attempts=cfg.llm_max_attempts, budget=budget)
     else:
         localizer = ClassicalLocalizer()
     return reasoner, localizer
@@ -90,15 +113,21 @@ def _check_same_patient(diag: CTSeries, plan: CTSeries, allow: bool) -> list[str
 
 
 def run_pipeline(diag_dir, report_path, planning_dir, out_dir, cfg: PipelineConfig | None = None, *,
-                 reasoner: ReportReasoner | None = None, localizer: ImageLocalizer | None = None) -> dict:
+                 reasoner: ReportReasoner | None = None, localizer: ImageLocalizer | None = None,
+                 progress: ProgressFn | None = None) -> dict:
+    """Run the full workflow. Raises PipelineError for input/infrastructure failures that prevent any
+    result; per-target problems are reported in the returned QA dict instead."""
     cfg = cfg or PipelineConfig()
+    say: ProgressFn = progress or (lambda stage: None)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "masks").mkdir(exist_ok=True)
     (out / "overlays").mkdir(exist_ok=True)
     audit = AuditLog(out / "audit" / "model_calls.jsonl")
+    budget = CallBudget(cfg.max_model_calls)
+    own_providers = reasoner is None or localizer is None
     if reasoner is None or localizer is None:
-        r_default, l_default = make_providers(cfg, audit)
+        r_default, l_default = make_providers(cfg, audit, budget)
         reasoner = reasoner or r_default
         localizer = localizer or l_default
     if cfg.search.debug_dir is None:
@@ -111,22 +140,33 @@ def run_pipeline(diag_dir, report_path, planning_dir, out_dir, cfg: PipelineConf
         timings[name] = round(time.time() - t0, 2)
         t0 = time.time()
 
-    report = load_report(report_path)
-    diag = load_ct_series(diag_dir)
-    plan = load_ct_series(planning_dir)
+    say("loading inputs")
+    try:
+        report = load_report(report_path)
+        diag = load_ct_series(diag_dir)
+        plan = load_ct_series(planning_dir)
+    except (DicomError, OSError, ValueError) as e:
+        raise PipelineError(f"input error: {e}") from e
     global_warnings = _check_same_patient(diag, plan, cfg.allow_patient_mismatch)
+    if diag.series_uid == plan.series_uid:
+        global_warnings.append("diagnostic and planning inputs are the same CT series")
     lap("load")
 
-    parsed = reasoner.parse_report(report)
+    say("reading report")
+    try:
+        parsed = reasoner.parse_report(report)
+    except LLMError as e:
+        raise PipelineError(f"report parsing failed: {e}") from e
     targets = [f for f in parsed.findings if f.is_target]
     lap("report_parse")
     log.info("report: %d findings, %d target(s)", len(parsed.findings), len(targets))
 
     qa: dict = {
-        "damu_version": __version__, "status": None, "providers": {"reasoner": reasoner.name, "localizer": localizer.name},
+        "schema_version": QA_SCHEMA_VERSION, "damu_version": __version__, "status": None, "providers": {"reasoner": reasoner.name, "localizer": localizer.name},
         "inputs": {"diagnostic_ct": str(diag_dir), "report": str(report_path), "planning_ct": str(planning_dir),
                    "diag_series_uid": diag.series_uid, "planning_series_uid": plan.series_uid,
-                   "planning_frame_of_reference": plan.frame_of_reference_uid},
+                   "planning_frame_of_reference": plan.frame_of_reference_uid,
+                   "series_selection_notes": {"diagnostic": diag.notes, "planning": plan.notes}},
         "report": parsed.model_dump(), "targets": [], "warnings": global_warnings, "timings_s": timings,
         "disclaimer": "DRAFT contours for physician review only. Not approved for clinical use.",
     }
@@ -135,16 +175,21 @@ def run_pipeline(diag_dir, report_path, planning_dir, out_dir, cfg: PipelineConf
         _finish(out, qa)
         return qa
 
+    say("segmenting anatomy")
     anat_d = compute_anatomy(diag)
     anat_p = compute_anatomy(plan)
     lap("anatomy")
+    say("registering diagnostic CT to planning CT")
     reg = register(plan, diag, anat_p.body, deformable=cfg.deformable)
     qa["registration"] = {"kind": reg.kind, "ncc_body": round(reg.ncc_body, 3), "metric": round(reg.metric_value, 4),
                           "optimizer": reg.stop_condition}
     lap("registration")
 
     rois: list[RoiSpec] = []
+    if reg.ncc_body < 0.5:
+        global_warnings.append(f"poor diagnostic-to-planning registration (NCC {reg.ncc_body:.2f})")
     for i, finding in enumerate(targets, start=1):
+        say(f"target {i}/{len(targets)}: locating, adjudicating and contouring")
         entry = _process_target(i, finding, diag, plan, anat_d, anat_p, reg, reasoner, localizer, cfg, out)
         qa["targets"].append(entry)
         if entry.get("_mask") is not None:
@@ -153,7 +198,9 @@ def run_pipeline(diag_dir, report_path, planning_dir, out_dir, cfg: PipelineConf
         entry.pop("_mask", None)
         lap(f"target_{finding.finding_id}")
 
+    qa["model_calls_used"] = budget.used if own_providers else None
     if rois:
+        say("writing RTSTRUCT")
         path = write_rtstruct(plan, rois, out / "RTSTRUCT_DAMU_DRAFT.dcm")
         qa["rtstruct"] = str(path)
     statuses = [t["status"] for t in qa["targets"]]
@@ -172,9 +219,19 @@ def _process_target(i: int, f: Finding, diag: CTSeries, plan: CTSeries, anat_d: 
     entry: dict = {"finding": f.model_dump(), "roi_name": f"DRAFT_GTV{i}", "status": None, "blocking_issues": [],
                    "notes": []}
     # 1. image-model search on the diagnostic CT (the better image: contrast, thin slices, radiologist's own)
-    sr = search(diag, anat_d, f, localizer, cfg.search)
+    try:
+        sr = search(diag, anat_d, f, localizer, cfg.search)
+    except LLMError as e:
+        entry["status"] = "NOT_CONTOURED"
+        entry["blocking_issues"].append(f"image model unavailable: {e}")
+        return entry
     entry["localisation"] = {"slices_sent": sr.calls, "window": sr.window, "referenced_slices": sr.referenced_k,
-                             "n_boxes": len(sr.boxes), "errors": sr.errors[:5]}
+                             "n_boxes": len(sr.boxes), "failed_calls": len(sr.errors), "errors": sr.errors[:5]}
+    if sr.failure_rate > cfg.max_localizer_failure_rate:
+        entry["status"] = "NOT_CONTOURED"
+        entry["blocking_issues"].append(f"image model failed on {len(sr.errors)}/{sr.attempted} slices; "
+                                        "evidence incomplete, not guessing")
+        return entry
     entry["candidates"] = [c.model_dump() for c in sr.candidates[:8]]
     if not sr.candidates:
         entry["status"] = "NOT_CONTOURED"
@@ -260,6 +317,7 @@ def _process_target(i: int, f: Finding, diag: CTSeries, plan: CTSeries, anat_d: 
             reviews.append(fn())
         except LLMError as e:
             reviews.append(QAReview(acceptable=None, issues=[f"review failed: {e}"], confidence=0.0, reviewer="error"))
+            entry["blocking_issues"].append(f"automated review could not run: {e}")
     entry["reviews"] = [rv.model_dump() for rv in reviews]
     for rv in reviews:
         if rv.acceptable is False:

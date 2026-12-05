@@ -12,7 +12,7 @@ from damu.fusion.candidates import Box3D, box_to_slice, build_candidates, cluste
 from damu.imaging.anatomy import Anatomy
 from damu.imaging.render import draw_boxes, render_slice, window_for
 from damu.io.dicom_io import CTSeries
-from damu.llm.base import ImageLocalizer, LocalizationContext
+from damu.llm.base import ImageLocalizer, LLMFatalError, LocalizationContext
 from damu.llm.schemas import Candidate, Finding
 
 log = logging.getLogger(__name__)
@@ -38,6 +38,11 @@ class SearchResult:
     calls: int
     window: str
     errors: list[str] = field(default_factory=list)
+    attempted: int = 0
+
+    @property
+    def failure_rate(self) -> float:
+        return len(self.errors) / self.attempted if self.attempted else 0.0
 
 
 def _z_range(ct: CTSeries, anat: Anatomy, finding: Finding) -> tuple[int, int]:
@@ -70,6 +75,7 @@ def search(ct: CTSeries, anat: Anatomy, finding: Finding, localizer: ImageLocali
 
     sampled: dict[int, list[Box3D]] = {}
     errors: list[str] = []
+    attempted = [0]
 
     def run(ks):
         def one(k):
@@ -88,12 +94,17 @@ def search(ct: CTSeries, anat: Anatomy, finding: Finding, localizer: ImageLocali
 
         with ThreadPoolExecutor(max_workers=cfg.workers) as ex:
             futs = [ex.submit(one, k) for k in sorted(ks) if k not in sampled]
+            attempted[0] += len(futs)
             for f in futs:
                 try:
                     k, bx = f.result()
                     sampled[k] = bx
-                except Exception as e:  # one failed slice must not kill the case
-                    errors.append(str(e))
+                except LLMFatalError:
+                    for other in futs:  # auth/budget/bad request: stop the fan-out now
+                        other.cancel()
+                    raise
+                except Exception as e:  # a transient failure on one slice must not kill the case
+                    errors.append(f"{type(e).__name__}: {e}")
                     log.warning("localisation call failed: %s", e)
 
     run(coarse)
@@ -118,4 +129,4 @@ def search(ct: CTSeries, anat: Anatomy, finding: Finding, localizer: ImageLocali
     run(fine)
     cands, boxes = candidates_now(link)
     return SearchResult(candidates=cands, boxes=boxes, sampled=sorted(sampled), referenced_k=ref_k,
-                        calls=len(sampled), window=window.name, errors=errors)
+                        calls=len(sampled), window=window.name, errors=errors, attempted=attempted[0])

@@ -6,7 +6,8 @@ import re
 import time
 
 from damu.llm import prompts
-from damu.llm.base import NULL_AUDIT, AuditLog, LLMError, LocalizationContext, inline_json_schema, sha256, with_retries
+from damu.llm.base import (NULL_AUDIT, AuditLog, CallBudget, LLMError, LocalizationContext, inline_json_schema, sha256,
+                           with_retries)
 from damu.llm.schemas import Finding, QAReview, SliceDetections
 
 DEFAULT_GEMINI_MODEL = "gemini-4-carbon"  # Google's "multimodal precision" tier; override with --gemini-model
@@ -18,11 +19,15 @@ def _json_text(text: str) -> str:
 
 
 class GeminiLocalizer:
-    def __init__(self, client=None, model: str = DEFAULT_GEMINI_MODEL, *, audit: AuditLog = NULL_AUDIT):
+    def __init__(self, client=None, model: str = DEFAULT_GEMINI_MODEL, *, audit: AuditLog = NULL_AUDIT,
+                 timeout_s: float = 120.0, max_attempts: int = 3, budget: CallBudget | None = None):
         if client is None:
             from google import genai  # deferred import
+            from google.genai import types
 
-            client = genai.Client()
+            client = genai.Client(http_options=types.HttpOptions(timeout=int(timeout_s * 1000)))
+        self.max_attempts = max_attempts
+        self.budget = budget
         self.client = client
         self.model = model
         self.audit = audit
@@ -52,7 +57,7 @@ class GeminiLocalizer:
                               request_text=prompt, request_images=[sha256(png)], response=json.loads(_json_text(text)))
             return result
 
-        return with_retries(call, what=f"Gemini {task}")
+        return with_retries(call, what=f"Gemini {task}", attempts=self.max_attempts, budget=self.budget)
 
     def localize(self, png: bytes, ctx: LocalizationContext) -> SliceDetections:
         f = ctx.finding
