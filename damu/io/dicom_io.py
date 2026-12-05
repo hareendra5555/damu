@@ -41,6 +41,7 @@ class CTSeries:
     header: pydicom.Dataset  # first slice header (no pixel data) for patient/study attributes
     source_dir: Path
     iop: tuple[float, ...] = field(default=(1, 0, 0, 0, 1, 0))
+    notes: list[str] = field(default_factory=list)  # series-selection notes for the QA report
 
     @property
     def spacing(self) -> tuple[float, float, float]:
@@ -84,36 +85,105 @@ class CTSeries:
         return img
 
 
-def _iter_dicom_files(path: Path):
+MAX_SLICES = 2500
+MAX_VOXELS = 700_000_000  # ~2.8 GB as float32; protects the service from pathological inputs
+
+
+def _iter_headers(path: Path):
     files = [path] if path.is_file() else sorted(p for p in path.rglob("*") if p.is_file())
     for f in files:
+        if f.name.startswith(".") or f.name.upper() == "DICOMDIR":
+            continue
         try:
-            ds = pydicom.dcmread(f, force=False)
-        except Exception:  # not DICOM
+            ds = pydicom.dcmread(f, stop_before_pixels=True)
+        except Exception:  # not DICOM / truncated
             continue
         yield f, ds
 
 
-def load_ct_series(path: str | Path, series_uid: str | None = None) -> CTSeries:
+def _is_axial(ds) -> bool:
+    try:
+        iop = [float(v) for v in ds.ImageOrientationPatient]
+    except Exception:
+        return False
+    return abs(iop[0]) >= 0.7 and abs(iop[4]) >= 0.7
+
+
+def select_series(path: str | Path, series_uid: str | None = None) -> tuple[list[Path], list[str]]:
+    """Choose the CT image series to use and explain the choice.
+
+    Excludes localisers/scouts, non-image objects, multi-frame (Enhanced CT) instances and duplicate SOP
+    instances. Prefers the axial series with most slices, then the thinnest slices.
+    """
     path = Path(path)
     if not path.exists():
         raise DicomError(f"{path} does not exist")
-    groups: dict[str, list[pydicom.Dataset]] = defaultdict(list)
-    for _, ds in _iter_dicom_files(path):
-        if str(getattr(ds, "SOPClassUID", "")) in CT_SOP_CLASSES or getattr(ds, "Modality", "") == "CT":
-            if "PixelData" in ds:
-                groups[str(ds.SeriesInstanceUID)].append(ds)
+    groups: dict[str, dict[str, tuple[Path, pydicom.Dataset]]] = defaultdict(dict)
+    skipped: dict[str, int] = defaultdict(int)
+    for f, ds in _iter_headers(path):
+        is_ct = str(getattr(ds, "SOPClassUID", "")) in CT_SOP_CLASSES or getattr(ds, "Modality", "") == "CT"
+        if not is_ct:
+            skipped["non-CT objects"] += 1
+            continue
+        if "LOCALIZER" in [str(t).upper() for t in getattr(ds, "ImageType", [])]:
+            skipped["localiser/scout images"] += 1
+            continue
+        if int(getattr(ds, "NumberOfFrames", 1) or 1) > 1:
+            skipped["multi-frame (Enhanced CT) instances - convert to single-frame"] += 1
+            continue
+        if "SeriesInstanceUID" not in ds or "SOPInstanceUID" not in ds:
+            skipped["instances missing UIDs"] += 1
+            continue
+        groups[str(ds.SeriesInstanceUID)].setdefault(str(ds.SOPInstanceUID), (f, ds))
+    notes = [f"skipped {n} {why}" for why, n in skipped.items()]
     if not groups:
-        raise DicomError(f"no CT image instances found under {path}")
-    if series_uid is None:
-        if len(groups) > 1:
-            log.warning("%d CT series under %s; using the one with most slices", len(groups), path)
-        series_uid = max(groups, key=lambda k: len(groups[k]))
-    elif series_uid not in groups:
-        raise DicomError(f"series {series_uid} not found under {path}")
-    dss = groups[series_uid]
+        raise DicomError(f"no usable CT image series under {path}" + (f" ({'; '.join(notes)})" if notes else ""))
+
+    def info(uid):
+        items = list(groups[uid].values())
+        ds0 = items[0][1]
+        return {"uid": uid, "n": len(items), "axial": all(_is_axial(d) for _, d in items),
+                "thickness": float(getattr(ds0, "SliceThickness", 0) or 0) or 99.0,
+                "desc": str(getattr(ds0, "SeriesDescription", "")), "number": getattr(ds0, "SeriesNumber", None)}
+
+    infos = [info(u) for u in groups]
+    if series_uid is not None:
+        if series_uid not in groups:
+            raise DicomError(f"series {series_uid} not found under {path}")
+        chosen = next(i for i in infos if i["uid"] == series_uid)
+    else:
+        usable = [i for i in infos if i["axial"] and i["n"] >= 3]
+        if not usable:
+            raise DicomError("no axial CT series with at least 3 slices under "
+                             f"{path}: " + "; ".join(f"#{i['number']} '{i['desc']}' ({i['n']} slices, "
+                                                      f"{'axial' if i['axial'] else 'non-axial'})" for i in infos))
+        chosen = sorted(usable, key=lambda i: (-i["n"], i["thickness"]))[0]
+    if len(infos) > 1:
+        notes.append(f"{len(infos)} CT series found; using #{chosen['number']} '{chosen['desc']}' "
+                     f"({chosen['n']} slices)")
+    files = [f for f, _ in groups[chosen["uid"]].values()]
+    return files, notes
+
+
+def load_ct_series(path: str | Path, series_uid: str | None = None) -> CTSeries:
+    path = Path(path)
+    files, notes = select_series(path, series_uid)
+    for n in notes:
+        log.info("%s: %s", path.name, n)
+    if len(files) > MAX_SLICES:
+        raise DicomError(f"series has {len(files)} slices (limit {MAX_SLICES})")
+    dss = []
+    for f in files:
+        try:
+            dss.append(pydicom.dcmread(f))
+        except Exception as e:
+            raise DicomError(f"cannot read {f.name}: {e}") from e
     if len(dss) < 3:
         raise DicomError("CT series has fewer than 3 slices")
+    for d in dss:
+        for kw in ("ImageOrientationPatient", "ImagePositionPatient", "PixelSpacing", "Rows", "Columns"):
+            if kw not in d:
+                raise DicomError(f"{Path(d.filename).name}: missing required attribute {kw}")
 
     iop = np.array([float(v) for v in dss[0].ImageOrientationPatient])
     for ds in dss:
@@ -136,14 +206,28 @@ def load_ct_series(path: str | Path, series_uid: str | None = None) -> CTSeries:
                          "resample the series before use")
 
     rows, cols = int(dss[0].Rows), int(dss[0].Columns)
+    if len(dss) * rows * cols > MAX_VOXELS:
+        raise DicomError(f"volume too large ({len(dss)}x{rows}x{cols} voxels)")
     ps = [float(v) for v in dss[0].PixelSpacing]  # [row spacing (dy), column spacing (dx)]
+    if min(ps) <= 0:
+        raise DicomError(f"invalid PixelSpacing {ps}")
     vol = np.empty((len(dss), rows, cols), np.float32)
     for k, d in enumerate(dss):
         if int(d.Rows) != rows or int(d.Columns) != cols:
             raise DicomError("slice matrix size changes within series")
-        slope = float(getattr(d, "RescaleSlope", 1.0))
-        inter = float(getattr(d, "RescaleIntercept", 0.0))
-        vol[k] = d.pixel_array.astype(np.float32) * slope + inter
+        if not np.allclose([float(v) for v in d.PixelSpacing], ps, atol=1e-4):
+            raise DicomError("pixel spacing changes within series")
+        try:
+            pix = d.pixel_array
+        except Exception as e:  # compressed syntax without a decoder, corrupt data, ...
+            ts = getattr(getattr(d, "file_meta", None), "TransferSyntaxUID", None)
+            raise DicomError(f"cannot decode pixel data of {Path(d.filename).name} "
+                             f"(transfer syntax {getattr(ts, 'name', ts)}): {e}") from e
+        if pix.ndim != 2:
+            raise DicomError("only single-frame greyscale CT slices are supported")
+        slope = float(getattr(d, "RescaleSlope", 1.0) or 1.0)
+        inter = float(getattr(d, "RescaleIntercept", 0.0) or 0.0)
+        vol[k] = pix.astype(np.float32) * slope + inter
 
     img = sitk.GetImageFromArray(vol)
     img.SetSpacing((ps[1], ps[0], dz))
@@ -159,4 +243,5 @@ def load_ct_series(path: str | Path, series_uid: str | None = None) -> CTSeries:
     header = pydicom.dcmread(Path(dss[0].filename), stop_before_pixels=True)
     if "FrameOfReferenceUID" not in header:
         raise DicomError("CT series lacks FrameOfReferenceUID")
-    return CTSeries(image=img, array=vol, slices=slices, header=header, source_dir=path, iop=tuple(iop))
+    return CTSeries(image=img, array=vol, slices=slices, header=header, source_dir=path, iop=tuple(iop),
+                    notes=notes)
