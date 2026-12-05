@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 import SimpleITK as sitk
 from pydicom.dataset import FileDataset, FileMetaDataset
-from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid
+from pydicom.uid import UID, CTImageStorage, ExplicitVRLittleEndian, generate_uid
 from scipy.ndimage import gaussian_filter
 
 DAMU_UID_ROOT = "1.2.826.0.1.3680043.10.1561."  # pydicom-style private root for test data
@@ -197,15 +197,15 @@ def write_ct_series(vol, geom: ScanGeometry, out_dir: Path, *, patient: dict, st
     out_dir.mkdir(parents=True, exist_ok=True)
     series_uid = generate_uid(prefix=DAMU_UID_ROOT)
     positions = geom.slice_positions_scanner()
-    sop_uids = []
+    sop_uids: list[str] = []
     for k in range(geom.n_slices):
-        sop_uid = generate_uid(prefix=DAMU_UID_ROOT)
+        sop_uid = str(generate_uid(prefix=DAMU_UID_ROOT))
         sop_uids.append(sop_uid)
         meta = FileMetaDataset()
         meta.MediaStorageSOPClassUID = CTImageStorage
-        meta.MediaStorageSOPInstanceUID = sop_uid
+        meta.MediaStorageSOPInstanceUID = UID(sop_uid)
         meta.TransferSyntaxUID = ExplicitVRLittleEndian
-        meta.ImplementationClassUID = DAMU_UID_ROOT + "1"
+        meta.ImplementationClassUID = UID(DAMU_UID_ROOT + "1")
         ds = FileDataset(str(out_dir / f"CT_{k + 1:04d}.dcm"), {}, file_meta=meta, preamble=b"\0" * 128)
         ds.SOPClassUID = CTImageStorage
         ds.SOPInstanceUID = sop_uid
@@ -368,7 +368,7 @@ def make_phantom(out_dir: str | Path, case: str = "lung", seed: int = 7, *, flip
                     contrast=False, manufacturer="DamuPhantom SimCT", study_date="20261120")
 
     # Image number of the slice through the target centre (instance 1 = most superior).
-    target = next(l for l in CASES[case] if l.is_target)
+    target = next(les for les in CASES[case] if les.is_target)
     image_number = int(round((diag.z_top_body - target.center[2]) / diag.slice_mm)) + 1
     rep = _report_text(case, image_number, patient, "20261102")
     write_report_pdf(out / "report.pdf", rep, patient, "20261102")

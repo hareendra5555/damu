@@ -27,7 +27,7 @@ def test_series_geometry(lung, truth):
     assert d.slices[0].instance_number == 113 and d.slices[-1].instance_number == 1
     k = d.index_of_instance(truth["lung"]["referenced_image_number"])
     assert d.index(truth["lung"]["target_center_diag_mm"])[0] == pytest.approx(k, abs=0.5)
-    assert -1100 < d.array.min() and d.array.max() < 3100
+    assert d.array.min() > -1100 and d.array.max() < 3100
 
 
 def test_loader_rejects_missing(tmp_path):

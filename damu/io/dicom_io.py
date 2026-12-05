@@ -96,7 +96,8 @@ def _iter_headers(path: Path):
             continue
         try:
             ds = pydicom.dcmread(f, stop_before_pixels=True)
-        except Exception:  # not DICOM / truncated
+        except Exception as e:  # not DICOM / truncated: skipped, but traceable
+            log.debug("skipping non-DICOM file %s: %s", f.name, e)
             continue
         yield f, ds
 
@@ -183,7 +184,7 @@ def load_ct_series(path: str | Path, series_uid: str | None = None) -> CTSeries:
     for d in dss:
         for kw in ("ImageOrientationPatient", "ImagePositionPatient", "PixelSpacing", "Rows", "Columns"):
             if kw not in d:
-                raise DicomError(f"{Path(d.filename).name}: missing required attribute {kw}")
+                raise DicomError(f"{Path(str(d.filename)).name}: missing required attribute {kw}")
 
     iop = np.array([float(v) for v in dss[0].ImageOrientationPatient])
     for ds in dss:
@@ -221,7 +222,7 @@ def load_ct_series(path: str | Path, series_uid: str | None = None) -> CTSeries:
             pix = d.pixel_array
         except Exception as e:  # compressed syntax without a decoder, corrupt data, ...
             ts = getattr(getattr(d, "file_meta", None), "TransferSyntaxUID", None)
-            raise DicomError(f"cannot decode pixel data of {Path(d.filename).name} "
+            raise DicomError(f"cannot decode pixel data of {Path(str(d.filename)).name} "
                              f"(transfer syntax {getattr(ts, 'name', ts)}): {e}") from e
         if pix.ndim != 2:
             raise DicomError("only single-frame greyscale CT slices are supported")
@@ -237,10 +238,10 @@ def load_ct_series(path: str | Path, series_uid: str | None = None) -> CTSeries:
     slices = [
         SliceRef(str(d.SOPInstanceUID), str(d.SOPClassUID),
                  int(d.InstanceNumber) if getattr(d, "InstanceNumber", None) is not None else None,
-                 tuple(float(v) for v in d.ImagePositionPatient))
+                 (float(d.ImagePositionPatient[0]), float(d.ImagePositionPatient[1]), float(d.ImagePositionPatient[2])))
         for d in dss
     ]
-    header = pydicom.dcmread(Path(dss[0].filename), stop_before_pixels=True)
+    header = pydicom.dcmread(Path(str(dss[0].filename)), stop_before_pixels=True)
     if "FrameOfReferenceUID" not in header:
         raise DicomError("CT series lacks FrameOfReferenceUID")
     return CTSeries(image=img, array=vol, slices=slices, header=header, source_dir=path, iop=tuple(iop),

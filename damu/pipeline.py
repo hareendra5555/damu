@@ -5,8 +5,8 @@ import json
 import logging
 import os
 import time
-from dataclasses import dataclass, field
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -23,7 +23,7 @@ from damu.io.dicom_io import CTSeries, DicomError, load_ct_series
 from damu.io.report import load_report
 from damu.io.rtstruct import RoiSpec, write_rtstruct
 from damu.llm.base import AuditLog, CallBudget, ImageLocalizer, LLMError, ReportReasoner
-from damu.llm.schemas import Finding, FusionDecision, QAReview
+from damu.llm.schemas import Finding, FusionDecision, Laterality, QAReview
 
 log = logging.getLogger("damu")
 
@@ -75,6 +75,8 @@ def make_providers(cfg: PipelineConfig, audit: AuditLog,
         raise PipelineError("mode=live needs ANTHROPIC_API_KEY and GEMINI_API_KEY (or GOOGLE_API_KEY)")
     use_claude = cfg.mode == "live" or (cfg.mode == "auto" and has_claude)
     use_gemini = cfg.mode == "live" or (cfg.mode == "auto" and has_gemini)
+    reasoner: ReportReasoner
+    localizer: ImageLocalizer
     if use_claude:
         from damu.llm.claude import DEFAULT_CLAUDE_MODEL, ClaudeReasoner
 
@@ -92,7 +94,7 @@ def make_providers(cfg: PipelineConfig, audit: AuditLog,
     return reasoner, localizer
 
 
-def _laterality(ct: CTSeries, anat: Anatomy, mask: np.ndarray) -> str:
+def _laterality(ct: CTSeries, anat: Anatomy, mask: np.ndarray) -> Laterality:
     k, r, c = np.nonzero(mask)
     return laterality_at(ct, anat, ct.physical(k.mean(), r.mean(), c.mean()))
 

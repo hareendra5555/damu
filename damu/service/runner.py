@@ -14,9 +14,10 @@ log = logging.getLogger("damu.runner")
 
 
 class Runner:
-    def __init__(self, store: JobStore, settings: Settings, poll_s: float = 0.5):
+    def __init__(self, store: JobStore, settings: Settings, poll_s: float = 0.5, job_timeout_s: float | None = None):
         self.store = store
         self.settings = settings
+        self.job_timeout_s = float(job_timeout_s if job_timeout_s is not None else settings.job_timeout_s)
         self.poll_s = poll_s
         self._ctx = mp.get_context("spawn")
         self._procs: dict[str, tuple[mp.process.BaseProcess, float]] = {}
@@ -110,10 +111,10 @@ class Runner:
                     self.durations = (self.durations + [now - t0])[-200:]
                 with self._lock:
                     self._procs.pop(jid, None)
-            elif now - t0 > self.settings.job_timeout_s:
-                log.warning("job %s exceeded %ss; terminating", jid, self.settings.job_timeout_s)
+            elif now - t0 > self.job_timeout_s:
+                log.warning("job %s exceeded %ss; terminating", jid, self.job_timeout_s)
                 self._kill(p)
-                self.store.finish(jid, "failed", error=f"timed out after {self.settings.job_timeout_s} s")
+                self.store.finish(jid, "failed", error=f"timed out after {self.job_timeout_s:g} s")
                 with self._lock:
                     self._procs.pop(jid, None)
 

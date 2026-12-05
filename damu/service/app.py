@@ -80,7 +80,7 @@ def create_app(settings: Settings | None = None, *, start_runner: bool = True) -
     store = JobStore(s.data_dir)
     runner = Runner(store, s)
     limiter = RateLimiter(s.rate_limit_per_hour)
-    metrics = {"http": defaultdict(int)}
+    metrics: dict[str, defaultdict[int, int]] = {"http": defaultdict(int)}
     if not s.auth_disabled and not s.api_key_set:
         log.warning("no DAMU_API_KEYS configured and auth enabled: all job endpoints will refuse requests")
 
@@ -264,7 +264,7 @@ def create_app(settings: Settings | None = None, *, start_runner: bool = True) -
 
     @app.get("/v1/jobs", dependencies=auth)
     def list_jobs(limit: int = 20):
-        return [j.public() for j in store.list(min(max(limit, 1), 100))]
+        return [j.public() for j in store.recent(min(max(limit, 1), 100))]
 
     @app.get("/v1/jobs/{job_id}", dependencies=auth)
     def job_status(job_id: str):

@@ -54,8 +54,8 @@ def test_live_adapters_with_fake_clients(phantoms, truth, tmp_path):
     assert any(c["messages"][0]["content"][0]["type"] == "image" for c in fa.calls)  # Claude saw the overlay
     assert len(fg.calls) >= 10
     lines = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
-    assert {l["provider"] for l in lines} == {"claude", "gemini"}
-    assert all("DAMU-0001" not in json.dumps(l) for l in lines)  # no MRN leaves via prompts
+    assert {rec["provider"] for rec in lines} == {"claude", "gemini"}
+    assert all("DAMU-0001" not in json.dumps(rec) for rec in lines)  # no MRN leaves via prompts
 
 
 def test_claude_retries_malformed_output(phantoms, monkeypatch):
@@ -129,3 +129,20 @@ def test_live_mode_requires_keys(monkeypatch, phantoms, tmp_path):
     with pytest.raises(PipelineError, match="needs ANTHROPIC_API_KEY"):
         run_pipeline(phantoms["lung"] / "diag_ct", phantoms["lung"] / "report.pdf", phantoms["lung"] / "planning_ct",
                      tmp_path, PipelineConfig(mode="live"))
+
+
+def test_orientation_independence(phantoms, tmp_path):
+    """Same anatomy stored with flipped rows/columns (prone-style IOP) must give the same contour."""
+    from damu.phantom import make_phantom
+
+    flipped = tmp_path / "flipped"
+    make_phantom(flipped, "lung", flip_diag=True)
+    ph = phantoms["lung"]
+    a = _run(ph, tmp_path / "a")
+    b = run_pipeline(flipped / "diag_ct", ph / "report.pdf", ph / "planning_ct", tmp_path / "b",
+                     PipelineConfig(mode="offline"))
+    ca, cb = a["targets"][0]["candidates"][0], b["targets"][0]["candidates"][0]
+    assert cb["laterality"] == ca["laterality"] == "right"
+    assert cb["center_mm"] == pytest.approx(ca["center_mm"], abs=0.5)
+    ev = evaluate_rtstruct(b["rtstruct"], ph / "planning_ct", ph / "ground_truth/gtv_planning.nii.gz")
+    assert ev["dice"] > 0.93

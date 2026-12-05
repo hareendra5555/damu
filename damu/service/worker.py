@@ -11,7 +11,7 @@ import shutil
 import traceback
 
 from damu.config import Settings
-from damu.io.archive import ArchiveError, ingest_upload
+from damu.io.archive import ArchiveError, safe_extract_zip
 from damu.io.dicom_io import DicomError
 from damu.logging_utils import configure_logging, job_id_var
 from damu.pipeline import PipelineConfig, PipelineError, run_pipeline
@@ -51,8 +51,13 @@ def run_job(job_id: str, settings_dict: dict) -> None:
                                   inputs / "phantom" / "report.pdf")
         else:
             store.update(job_id, stage="unpacking uploads")
-            diag = ingest_upload(inputs / "diag_ct.zip", inputs / "diag_ct", **limits)
-            plan = ingest_upload(inputs / "planning_ct.zip", inputs / "planning_ct", **limits)
+            for name in ("diag_ct", "planning_ct"):  # service uploads are always zips: extract strictly
+                try:
+                    safe_extract_zip(inputs / f"{name}.zip", inputs / name, **limits)
+                except ArchiveError as e:
+                    label = "diagnostic CT" if name == "diag_ct" else "planning CT"
+                    raise ArchiveError(f"{label} upload: {e}") from e
+            diag, plan = inputs / "diag_ct", inputs / "planning_ct"
             report = next(p for p in inputs.iterdir() if p.name.startswith("report."))
 
         cfg = PipelineConfig.from_settings(settings, **_overrides(job.options))

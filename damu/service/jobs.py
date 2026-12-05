@@ -105,14 +105,18 @@ class JobStore:
         with self._conn() as c:
             return self._row(c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
 
-    def list(self, limit: int = 50) -> list[Job]:
+    def recent(self, limit: int = 50) -> list[Job]:
         with self._conn() as c:
             rows = c.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [j for j in (self._row(r) for r in rows) if j]
 
     def count(self, *states: str) -> int:
+        bad = set(states) - set(STATES)
+        if bad or not states:
+            raise ValueError(f"unknown job states: {sorted(bad)}")
+        placeholders = ",".join("?" * len(states))  # only '?' markers are interpolated; values are bound
         with self._conn() as c:
-            q = "SELECT COUNT(*) FROM jobs WHERE state IN (%s)" % ",".join("?" * len(states))
+            q = f"SELECT COUNT(*) FROM jobs WHERE state IN ({placeholders})"  # noqa: S608
             return int(c.execute(q, states).fetchone()[0])
 
     def counts_by_state(self) -> dict[str, int]:
@@ -134,13 +138,18 @@ class JobStore:
             c.execute("COMMIT")
         return self.get(r["id"])
 
+    _UPDATABLE = frozenset({"state", "stage", "result_status", "error", "pid", "started_at", "finished_at"})
+
     def update(self, job_id: str, **fields) -> None:
         if not fields:
             return
+        unknown = set(fields) - self._UPDATABLE
+        if unknown:  # column names are interpolated below, so they must come from this whitelist
+            raise ValueError(f"cannot update columns {sorted(unknown)}")
         fields["updated_at"] = time.time()
         cols = ", ".join(f"{k}=?" for k in fields)
         with self._conn() as c:
-            c.execute(f"UPDATE jobs SET {cols} WHERE id=?", (*fields.values(), job_id))
+            c.execute(f"UPDATE jobs SET {cols} WHERE id=?", (*fields.values(), job_id))  # noqa: S608
 
     def finish(self, job_id: str, state: str, *, error: str | None = None, result_status: str | None = None) -> None:
         assert state in TERMINAL

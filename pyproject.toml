@@ -51,13 +51,14 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "I", "UP", "S", "SIM"]
-ignore = ["E501", "S101", "S311", "S603", "S607", "SIM108", "B008", "UP038"]
+ignore = ["E501", "S101", "S311", "S603", "S607", "SIM108", "B008"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "B017"]
 
 [tool.mypy]
-python_version = "3.10"
+plugins = ["pydantic.mypy"]
+python_version = "3.12"
 ignore_missing_imports = true
 warn_unused_ignores = true
 check_untyped_defs = true

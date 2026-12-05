@@ -17,8 +17,18 @@ import numpy as np
 from damu.imaging.render import decode_png
 from damu.io.report import ReportDocument
 from damu.llm.base import LLMError, LocalizationContext
-from damu.llm.schemas import (Candidate, Finding, FusionDecision, ImageRef, QAReview, ReportParse, SliceBox,
-                              SliceDetections)
+from damu.llm.schemas import (
+    Attenuation,
+    Candidate,
+    Finding,
+    FusionDecision,
+    ImageRef,
+    Laterality,
+    QAReview,
+    ReportParse,
+    SliceBox,
+    SliceDetections,
+)
 
 _LESION = re.compile(r"\b(mass|masses|nodule|lesion|tumou?r|cyst|metastas[ie]s|lymph node|node|opacity|"
                      r"hemangioma|consolidation)\b", re.I)
@@ -74,13 +84,14 @@ class RuleBasedReasoner:
         dims = [float(g) * (10.0 if unit == "cm" else 1.0) for g in sm.groups()[:3] if g]
         low = s.lower()
         organ = "other"
+        lat: Laterality = "unknown"
+        att: Attenuation = "unknown"
         if re.search(r"hepatic|\bliver\b", low):
             organ = "liver"
         elif re.search(r"\blobe\b|\blung\b|pulmonary|lingula", low):
             organ = "lung"
         elif re.search(r"segment\s*\d", low):
             organ = "liver"
-        lat = "unknown"
         m = re.search(r"\b(right|left)\b", low)
         sub = None
         lobe = _LOBE.search(s)
@@ -96,8 +107,7 @@ class RuleBasedReasoner:
             elif segn in (2, 3, 4):
                 lat = "left"
         if m and lat == "unknown":
-            lat = m.group(1)
-        att = "unknown"
+            lat = "right" if m.group(1) == "right" else "left"
         if re.search(r"hypoattenuat|hypodens|low attenuation|hypoenhanc", low):
             att = "hypodense"
         elif re.search(r"\bcyst", low):
@@ -111,13 +121,14 @@ class RuleBasedReasoner:
         elif organ == "lung" or re.search(r"soft tissue|solid", low):
             att = "soft_tissue"
         refs = [ImageRef(series_number=int(a) if a else None, image_number=int(b)) for a, b in _IMGREF.findall(s)]
-        benign = bool(_BENIGN.search(s))
+        benign_m = _BENIGN.search(s)
+        benign = benign_m is not None
         # suspicious wording either in the sentence or in an impression line naming the same size
         size_cm = f"{dims[0] / 10:g}"
         imp_lines = [ln for ln in re.split(r"\s(?=\d\.\s)", impression) if size_cm in ln or f"{dims[0]:g} mm" in ln]
         suspicious = bool(_SUSPICIOUS.search(s)) or any(_SUSPICIOUS.search(ln) for ln in imp_lines)
         is_target = (not benign) and (suspicious or re.search(r"\bmass\b", low) is not None)
-        why = ("benign/incidental wording: " + _BENIGN.search(s).group(0)) if benign else \
+        why = ("benign/incidental wording: " + benign_m.group(0)) if benign_m else \
               ("suspicious wording in findings/impression" if suspicious else "described as a mass")
         return Finding(finding_id=f"F{n}", description=s.strip(), is_target=bool(is_target), target_rationale=why,
                        diagnosis=None, organ=organ, laterality=lat, sublocation=sub, size_mm=dims, image_refs=refs,
@@ -131,7 +142,7 @@ class RuleBasedReasoner:
                                   rationale="Every candidate violates a hard constraint (side/organ/size).",
                                   concerns=["no consistent candidate"])
         best = ok[0]
-        concerns = []
+        concerns: list[str] = []
         if best.score < 0.5:
             return FusionDecision(finding_id=finding.finding_id, selected_candidate_id=None, confidence=0.7,
                                   rationale=f"Best candidate {best.candidate_id} scores only {best.score:.2f}.",
@@ -188,8 +199,8 @@ class ClassicalLocalizer:
         rep = max(ctx.finding.size_mm) if ctx.finding.size_mm else None
         boxes: list[SliceBox] = []
         for polarity in (1, -1):
-            cand = (polarity * diff > self.T).astype(np.uint8)
-            cand = cv2.morphologyEx(cand, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+            raw = (polarity * diff > self.T).astype(np.uint8)
+            cand = cv2.morphologyEx(raw, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
             n, lab, st, _ = cv2.connectedComponentsWithStats(cand, connectivity=8)
             for i in range(1, n):
                 x, y, bw, bh, area = st[i]

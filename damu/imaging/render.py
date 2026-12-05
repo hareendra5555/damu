@@ -1,7 +1,6 @@
 """Slice rendering for vision models and human review overlays."""
 from __future__ import annotations
 
-import io
 from dataclasses import dataclass
 
 import cv2
@@ -84,8 +83,10 @@ def overlay_montage(ct: CTSeries, mask: np.ndarray, w: Window, *, max_tiles: int
     picks = np.unique(np.linspace(ks.min(), ks.max(), min(max_tiles, len(ks))).round().astype(int))
     rr, cc = np.nonzero(mask.any(axis=0))
     dx, dy = ct.spacing[0], ct.spacing[1]
-    r0 = max(0, int(rr.min() - crop_margin_mm / dy)); r1 = min(mask.shape[1], int(rr.max() + crop_margin_mm / dy) + 1)
-    c0 = max(0, int(cc.min() - crop_margin_mm / dx)); c1 = min(mask.shape[2], int(cc.max() + crop_margin_mm / dx) + 1)
+    r0 = max(0, int(rr.min() - crop_margin_mm / dy))
+    r1 = min(mask.shape[1], int(rr.max() + crop_margin_mm / dy) + 1)
+    c0 = max(0, int(cc.min() - crop_margin_mm / dx))
+    c1 = min(mask.shape[2], int(cc.max() + crop_margin_mm / dx) + 1)
     tile = 256
     tiles = []
     for k in picks:
@@ -133,5 +134,5 @@ def draw_boxes(png: bytes, boxes: list[tuple[list[int], str, tuple[int, int, int
 
 
 def png_bytes_to_file(data: bytes, path) -> None:
-    with io.open(path, "wb") as f:
+    with open(path, "wb") as f:
         f.write(data)

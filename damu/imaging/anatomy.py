@@ -7,6 +7,7 @@ import numpy as np
 from scipy import ndimage
 
 from damu.io.dicom_io import CTSeries
+from damu.llm.schemas import Laterality
 
 
 @dataclass
@@ -55,7 +56,7 @@ def compute_anatomy(ct: CTSeries) -> Anatomy:
     return Anatomy(body=body, lungs=lungs, midline_x_mm=midline)
 
 
-def laterality_at(ct: CTSeries, anat: Anatomy, point_mm, tolerance_mm: float = 8.0) -> str:
+def laterality_at(ct: CTSeries, anat: Anatomy, point_mm, tolerance_mm: float = 8.0) -> Laterality:
     """Patient side of a physical point relative to the body midline on its slice (DICOM LPS: +x = left)."""
     k = int(np.clip(round(ct.index(point_mm)[0]), 0, ct.array.shape[0] - 1))
     mid = anat.midline_x_mm[k]

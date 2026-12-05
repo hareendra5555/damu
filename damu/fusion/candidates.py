@@ -115,8 +115,10 @@ def build_candidates(ct: CTSeries, anat: Anatomy, clusters: list[list[Box3D]], f
         lat = laterality_at(ct, anat, center)
 
         # infradiaphragmatic: no lung within +/-15 mm in-plane at this slice and lungs exist above
-        r0 = int(max(0, cidx[1] - 15 / sy)); r1 = int(min(ct.array.shape[1], cidx[1] + 15 / sy + 1))
-        c0 = int(max(0, cidx[2] - 15 / sx)); c1 = int(min(ct.array.shape[2], cidx[2] + 15 / sx + 1))
+        r0 = int(max(0, cidx[1] - 15 / sy))
+        r1 = int(min(ct.array.shape[1], cidx[1] + 15 / sy + 1))
+        c0 = int(max(0, cidx[2] - 15 / sx))
+        c1 = int(min(ct.array.shape[2], cidx[2] + 15 / sx + 1))
         column = anat.lungs[:, r0:r1, c0:c1].any(axis=(1, 2))
         lung_here = column[kc]
         normal_z = ct.image.GetDirection()[8]  # +1 when index k increases superiorly
@@ -137,7 +139,7 @@ def build_candidates(ct: CTSeries, anat: Anatomy, clusters: list[list[Box3D]], f
             mean_confidence=round(float(np.mean([b.confidence for b in cl])), 3),
             labels=sorted({b.label for b in cl})[:5],
             matches_description_votes=round(float(np.mean([b.matches for b in cl])), 2),
-            laterality=lat, inside_lung_fraction=round(lung_frac, 3), infradiaphragmatic=infra,
+            laterality=lat, inside_lung_fraction=round(lung_frac, 3), infradiaphragmatic=bool(infra),
             core_hu=round(core_hu, 1), shell_hu=round(shell_hu, 1), referenced_slice_distance_mm=ref_d))
     for c in out:
         score_candidate(c, finding)

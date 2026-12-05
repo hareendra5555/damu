@@ -144,9 +144,12 @@ def is_retryable(e: BaseException) -> bool:
 
 def _retry_after(e: BaseException) -> float | None:
     headers = getattr(getattr(e, "response", None), "headers", None) or {}
+    value = headers.get("retry-after")
+    if value is None:
+        return None
     try:
-        return float(headers.get("retry-after"))
-    except (TypeError, ValueError):
+        return float(value)
+    except (TypeError, ValueError):  # HTTP-date form or garbage -> use our own backoff
         return None
 
 

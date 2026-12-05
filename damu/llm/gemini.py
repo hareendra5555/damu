@@ -6,8 +6,16 @@ import re
 import time
 
 from damu.llm import prompts
-from damu.llm.base import (NULL_AUDIT, AuditLog, CallBudget, LLMError, LocalizationContext, inline_json_schema, sha256,
-                           with_retries)
+from damu.llm.base import (
+    NULL_AUDIT,
+    AuditLog,
+    CallBudget,
+    LLMError,
+    LocalizationContext,
+    inline_json_schema,
+    sha256,
+    with_retries,
+)
 from damu.llm.schemas import Finding, QAReview, SliceDetections
 
 DEFAULT_GEMINI_MODEL = "gemini-4-carbon"  # Google's "multimodal precision" tier; override with --gemini-model

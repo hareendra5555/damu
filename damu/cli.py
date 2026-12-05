@@ -62,10 +62,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(make_phantom(a.out, a.case, a.seed), indent=2))
         return 0
     if a.cmd == "run":
+        from damu.config import get_settings
         from damu.fusion.localize import SearchConfig
         from damu.pipeline import PipelineConfig, PipelineError, run_pipeline
-
-        from damu.config import get_settings
 
         overrides = {"mode": a.mode or get_settings().mode, "visual_review": not a.no_visual_review,
                      "allow_patient_mismatch": a.allow_patient_mismatch}

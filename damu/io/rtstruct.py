@@ -9,14 +9,14 @@ import numpy as np
 import pydicom
 from pydicom.dataset import Dataset, FileDataset, FileMetaDataset
 from pydicom.sequence import Sequence
-from pydicom.uid import ExplicitVRLittleEndian, generate_uid
+from pydicom.uid import UID, ExplicitVRLittleEndian, generate_uid
 from scipy import ndimage
 from skimage import draw, measure
 
 from damu import __version__
 from damu.io.dicom_io import CTSeries
 
-RTSTRUCT_SOP_CLASS = "1.2.840.10008.5.1.4.1.1.481.3"
+RTSTRUCT_SOP_CLASS = UID("1.2.840.10008.5.1.4.1.1.481.3")
 UID_PREFIX = "1.2.826.0.1.3680043.10.1561."
 
 
@@ -64,7 +64,7 @@ def write_rtstruct(ct: CTSeries, rois: list[RoiSpec], out_path: str | Path, *,
     meta.MediaStorageSOPClassUID = RTSTRUCT_SOP_CLASS
     meta.MediaStorageSOPInstanceUID = sop_uid
     meta.TransferSyntaxUID = ExplicitVRLittleEndian
-    meta.ImplementationClassUID = UID_PREFIX + "1"
+    meta.ImplementationClassUID = UID(UID_PREFIX + "1")
     ds = FileDataset(str(out_path), {}, file_meta=meta, preamble=b"\0" * 128)
     h = ct.header
 
