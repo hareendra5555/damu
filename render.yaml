@@ -1,0 +1,25 @@
+# Render Blueprint (alternative host). New > Blueprint > pick this repo.
+# The free plan (512 MB, no disk) is too small: use "standard" (2 GB) or larger.
+services:
+  - type: web
+    name: damu
+    runtime: docker
+    plan: standard
+    healthCheckPath: /healthz
+    disk:
+      name: damu-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: DAMU_DATA_DIR
+        value: /data
+      - key: DAMU_AUTH_DISABLED
+        value: "true"
+      - key: DAMU_ALLOW_UPLOADS
+        value: "false"
+      - key: DAMU_JOB_TTL_HOURS
+        value: "2"
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

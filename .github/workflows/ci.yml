@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-type:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e ".[live,service,dev]"
+      - run: ruff check damu tests
+      - run: ruff format --check damu tests || echo "::notice::formatting differs (not enforced)"
+      - run: mypy damu
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python }}", cache: pip}
+      - run: pip install -e ".[live,service,dev]"
+      - name: Fast tests
+        run: pytest -q -m "not slow" --cov=damu --cov-report=term --cov-report=xml
+      - name: Slow tests (full pipeline, worker processes)
+        run: pytest -q -m slow
+      - uses: actions/upload-artifact@v4
+        if: matrix.python == '3.12'
+        with: {name: coverage, path: coverage.xml}
+
+  docker:
+    needs: [lint-type, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: damu:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test the image
+        run: |
+          docker run -d --name damu -p 7860:7860 -e DAMU_AUTH_DISABLED=true -e DAMU_ALLOW_UPLOADS=false damu:ci
+          for i in $(seq 1 30); do curl -fs localhost:7860/readyz && break; sleep 2; done
+          id=$(curl -fs -X POST localhost:7860/v1/demo-jobs -H 'Content-Type: application/json' -d '{"case":"lung"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['job_id'])")
+          for i in $(seq 1 60); do
+            state=$(curl -fs localhost:7860/v1/jobs/$id | python3 -c "import sys,json;print(json.load(sys.stdin)['state'])")
+            [ "$state" = succeeded ] && break
+            [ "$state" = failed ] && { docker logs damu; exit 1; }
+            sleep 3
+          done
+          curl -fs localhost:7860/v1/jobs/$id | python3 -c "import sys,json;d=json.load(sys.stdin);print(d);assert d['evaluation']['dice']>0.9"
+          docker inspect --format '{{.State.Health.Status}}' damu
+      - name: Push to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          img=ghcr.io/${GITHUB_REPOSITORY,,}
+          docker tag damu:ci $img:latest && docker tag damu:ci $img:${GITHUB_SHA::12}
+          docker push $img:latest && docker push $img:${GITHUB_SHA::12}

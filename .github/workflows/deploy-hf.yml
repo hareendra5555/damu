@@ -1,0 +1,39 @@
+name: Deploy demo to Hugging Face Spaces
+
+# Needs repository secret HF_TOKEN (a Hugging Face *write* token) and repository variable HF_SPACE
+# (e.g. "your-hf-username/damu"). The Space is created if it does not exist and is configured as a
+# public demo: no uploads (synthetic patients only), so no patient data can reach it.
+# Optional secrets ANTHROPIC_API_KEY / GEMINI_API_KEY switch the demo to the live models (costs money).
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_SPACE: ${{ vars.HF_SPACE }}
+    steps:
+      - name: Check configuration
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE" ]; then
+            echo "::notice::HF_TOKEN secret or HF_SPACE variable not set - skipping deploy"; exit 0; fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install "huggingface_hub>=0.24"
+      - name: Push to Space
+        if: env.HF_TOKEN != '' && env.HF_SPACE != ''
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python deploy/huggingface/deploy.py

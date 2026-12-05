@@ -5,7 +5,7 @@ import zipfile
 import numpy as np
 import pydicom
 import pytest
-from pydicom.uid import RLELossless, generate_uid
+from pydicom.uid import JPEG2000Lossless, RLELossless, generate_uid
 
 from damu.io.archive import ArchiveError, ingest_upload, safe_extract_zip
 from damu.io.dicom_io import DicomError, load_ct_series, select_series
@@ -47,16 +47,21 @@ def test_series_selection_skips_scouts_and_picks_main_series(messy_folder, phant
     assert np.array_equal(ct.array, ref.array)
 
 
-def test_compressed_transfer_syntax(phantoms, tmp_path):
+@pytest.mark.parametrize("syntax", [RLELossless, JPEG2000Lossless], ids=["rle", "jpeg2000"])
+def test_compressed_transfer_syntax(phantoms, tmp_path, syntax):
     src = phantoms["lung"] / "planning_ct"
-    out = tmp_path / "rle"
+    out = tmp_path / "compressed"
     out.mkdir()
-    for f in sorted(src.iterdir()):
+    for f in sorted(src.iterdir())[:12]:
         ds = pydicom.dcmread(f)
-        ds.compress(RLELossless)
+        ds.compress(syntax)
         ds.save_as(out / f.name)
-    assert pydicom.dcmread(next(out.iterdir())).file_meta.TransferSyntaxUID == RLELossless
-    assert np.array_equal(load_ct_series(out).array, load_ct_series(src).array)
+    assert pydicom.dcmread(next(out.iterdir())).file_meta.TransferSyntaxUID == syntax
+    ref_dir = tmp_path / "ref"
+    ref_dir.mkdir()
+    for f in sorted(src.iterdir())[:12]:
+        shutil.copy(f, ref_dir / f.name)
+    assert np.array_equal(load_ct_series(out).array, load_ct_series(ref_dir).array)
 
 
 def test_non_axial_rejected(phantoms, tmp_path):

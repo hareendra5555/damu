@@ -1,0 +1,29 @@
+# Self-hosted deployment (hospital VM / on-prem). Put a TLS-terminating reverse proxy in front.
+#   cp .env.example .env   # set DAMU_API_KEYS and, for live models, ANTHROPIC_API_KEY / GEMINI_API_KEY
+#   docker compose -f deploy/docker-compose.yml up -d --build
+services:
+  damu:
+    build: ..
+    image: damu:latest
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      DAMU_DATA_DIR: /data
+      PORT: "7860"
+    ports:
+      - "127.0.0.1:7860:7860"   # bind locally; expose via the reverse proxy only
+    volumes:
+      - damu-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    deploy:
+      resources:
+        limits:
+          memory: 6g
+          cpus: "4"
+volumes:
+  damu-data:
