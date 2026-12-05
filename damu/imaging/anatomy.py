@@ -13,7 +13,7 @@ from damu.io.dicom_io import CTSeries
 class Anatomy:
     body: np.ndarray  # bool (k,r,c)
     lungs: np.ndarray  # bool (k,r,c)
-    midline_col: np.ndarray  # per-slice body centroid column (float, nan where no body)
+    midline_x_mm: np.ndarray  # per-slice patient-x (LPS, +x = patient LEFT) of the body centroid; nan if no body
 
     def lung_z_extent(self) -> tuple[int, int] | None:
         ks = np.nonzero(self.lungs.any(axis=(1, 2)))[0]
@@ -45,8 +45,21 @@ def compute_anatomy(ct: CTSeries) -> Anatomy:
         keep = [i + 1 for i, s in enumerate(sizes) if s > 50.0]  # lungs/large airways; drops bowel gas
         lungs = np.isin(lab, keep)
 
-    cols = np.arange(a.shape[2])
-    counts = body.sum(axis=(1, 2)).astype(float)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        midline = (body.sum(axis=1) * cols).sum(axis=1) / counts
-    return Anatomy(body=body, lungs=lungs, midline_col=midline)
+    # Body centroid per slice, converted to patient coordinates so laterality never depends on how the
+    # pixels are stored (head/feet first, supine/prone, flipped rows or columns).
+    midline = np.full(a.shape[0], np.nan)
+    for k in range(a.shape[0]):
+        rr, cc = np.nonzero(body[k])
+        if len(rr):
+            midline[k] = ct.physical(k, rr.mean(), cc.mean())[0]
+    return Anatomy(body=body, lungs=lungs, midline_x_mm=midline)
+
+
+def laterality_at(ct: CTSeries, anat: Anatomy, point_mm, tolerance_mm: float = 8.0) -> str:
+    """Patient side of a physical point relative to the body midline on its slice (DICOM LPS: +x = left)."""
+    k = int(np.clip(round(ct.index(point_mm)[0]), 0, ct.array.shape[0] - 1))
+    mid = anat.midline_x_mm[k]
+    if not np.isfinite(mid):
+        return "unknown"
+    off = float(point_mm[0]) - mid
+    return "left" if off > tolerance_mm else ("right" if off < -tolerance_mm else "midline")

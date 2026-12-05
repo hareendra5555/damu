@@ -58,6 +58,12 @@ class CTSeries:
     def series_uid(self) -> str:
         return str(self.header.SeriesInstanceUID)
 
+    @property
+    def display_flips(self) -> tuple[bool, bool]:
+        """(flip left-right, flip up-down) that bring stored pixels to radiological display convention:
+        image left = patient right (+x columns), image top = anterior (+y rows)."""
+        return bool(self.iop[0] < 0), bool(self.iop[4] < 0)
+
     def index_of_instance(self, instance_number: int) -> int | None:
         for k, s in enumerate(self.slices):
             if s.instance_number == instance_number:
@@ -114,6 +120,9 @@ def load_ct_series(path: str | Path, series_uid: str | None = None) -> CTSeries:
         if not np.allclose([float(v) for v in ds.ImageOrientationPatient], iop, atol=1e-4):
             raise DicomError("inconsistent ImageOrientationPatient within series (gantry tilt / mixed)")
     row_dir, col_dir = iop[:3], iop[3:]
+    if abs(row_dir[0]) < 0.7 or abs(col_dir[1]) < 0.7:
+        raise DicomError("only axial CT series are supported (ImageOrientationPatient "
+                         f"{[round(float(v), 3) for v in iop]} is not axial)")
     normal = np.cross(row_dir, col_dir)
     dss.sort(key=lambda d: float(np.dot(normal, [float(v) for v in d.ImagePositionPatient])))
     pos = np.array([[float(v) for v in d.ImagePositionPatient] for d in dss])

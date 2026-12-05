@@ -34,6 +34,16 @@ def window_for(organ: str | None, attenuation: str | None = None) -> Window:
     return WINDOWS[key]
 
 
+def canonical(ct: CTSeries, arr2d: np.ndarray) -> np.ndarray:
+    """Re-orient a stored slice (or slice crop) to radiological display convention."""
+    flip_lr, flip_ud = ct.display_flips
+    if flip_lr:
+        arr2d = arr2d[:, ::-1]
+    if flip_ud:
+        arr2d = arr2d[::-1, :]
+    return np.ascontiguousarray(arr2d)
+
+
 def to_uint8(hu: np.ndarray, w: Window) -> np.ndarray:
     lo = w.level - w.width / 2
     return (np.clip((hu - lo) / w.width, 0, 1) * 255).astype(np.uint8)
@@ -45,7 +55,7 @@ def render_slice(ct: CTSeries, k: int, w: Window, target_px: int = 768) -> tuple
     The slice is resampled to isotropic display pixels so a bounding box normalised to the image
     maps back linearly to row/column indices of the CT slice.
     """
-    img = to_uint8(ct.array[k], w)
+    img = canonical(ct, to_uint8(ct.array[k], w))
     dx, dy = ct.spacing[0], ct.spacing[1]
     h_mm, w_mm = img.shape[0] * dy, img.shape[1] * dx
     scale = target_px / max(h_mm, w_mm)
@@ -79,7 +89,7 @@ def overlay_montage(ct: CTSeries, mask: np.ndarray, w: Window, *, max_tiles: int
     tile = 256
     tiles = []
     for k in picks:
-        g = to_uint8(ct.array[k, r0:r1, c0:c1], w)
+        g = canonical(ct, to_uint8(ct.array[k, r0:r1, c0:c1], w))
         rgb = cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
         extent_mm = max((r1 - r0) * dy, (c1 - c0) * dx)
         h, wd = round((r1 - r0) * dy * tile / extent_mm), round((c1 - c0) * dx * tile / extent_mm)
@@ -87,7 +97,7 @@ def overlay_montage(ct: CTSeries, mask: np.ndarray, w: Window, *, max_tiles: int
         fy, fx = h / (r1 - r0), wd / (c1 - c0)
         layers = [(mask, color)] + list(extra_masks or [])
         for m, col in layers:
-            for c in measure.find_contours(np.pad(m[k, r0:r1, c0:c1], 1).astype(float), 0.5):
+            for c in measure.find_contours(np.pad(canonical(ct, m[k, r0:r1, c0:c1]), 1).astype(float), 0.5):
                 pts = np.stack([(c[:, 1] - 1 + 0.5) * fx, (c[:, 0] - 1 + 0.5) * fy], axis=1)
                 cv2.polylines(rgb, [pts.round().astype(np.int32)], True, col, 1, cv2.LINE_AA)
         canvas = np.zeros((tile, tile, 3), np.uint8)

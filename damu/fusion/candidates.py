@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from damu.imaging.anatomy import Anatomy
+from damu.imaging.anatomy import Anatomy, laterality_at
 from damu.io.dicom_io import CTSeries
 from damu.llm.schemas import Candidate, Finding
 
@@ -25,7 +25,12 @@ class Box3D:
 def box_to_slice(ct: CTSeries, k: int, box_2d: list[int], conf: float, label: str, matches: bool) -> Box3D:
     """[ymin,xmin,ymax,xmax] (0-1000 of the rendered full slice) -> slice indices and mm."""
     rows, cols = ct.array.shape[1:]
-    y0, x0, y1, x1 = box_2d
+    y0, x0, y1, x1 = box_2d  # in the radiological display orientation the model saw
+    flip_lr, flip_ud = ct.display_flips
+    if flip_lr:
+        x0, x1 = 1000 - x1, 1000 - x0
+    if flip_ud:
+        y0, y1 = 1000 - y1, 1000 - y0
     r0, r1 = y0 / 1000 * rows - 0.5, y1 / 1000 * rows - 0.5
     c0, c1 = x0 / 1000 * cols - 0.5, x1 / 1000 * cols - 0.5
     center = ct.physical(k, (r0 + r1) / 2, (c0 + c1) / 2)
@@ -107,12 +112,7 @@ def build_candidates(ct: CTSeries, anat: Anatomy, clusters: list[list[Box3D]], f
         core_hu, shell_hu, lung_frac = _ring_stats(ct, anat, cidx, semi_vox)
 
         kc = int(np.clip(round(cidx[0]), 0, ct.array.shape[0] - 1))
-        mid = anat.midline_col[kc]
-        off_mm = (cidx[2] - mid) * sx if np.isfinite(mid) else 0.0
-        # LPS: +x is patient LEFT. Columns increase toward patient left for standard axial IOP.
-        sign = np.sign(ct.iop[0]) if abs(ct.iop[0]) > 0.5 else 1.0
-        off_mm *= sign
-        lat = "left" if off_mm > 8 else ("right" if off_mm < -8 else "midline")
+        lat = laterality_at(ct, anat, center)
 
         # infradiaphragmatic: no lung within +/-15 mm in-plane at this slice and lungs exist above
         r0 = int(max(0, cidx[1] - 15 / sy)); r1 = int(min(ct.array.shape[1], cidx[1] + 15 / sy + 1))

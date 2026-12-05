@@ -190,7 +190,10 @@ def synthesize(geom: ScanGeometry, case: str, contrast: bool, noise_sd: float, s
 
 def write_ct_series(vol, geom: ScanGeometry, out_dir: Path, *, patient: dict, study_uid, for_uid,
                     series_number: int, description: str, study_desc: str, contrast: bool,
-                    manufacturer: str, study_date: str) -> list[str]:
+                    manufacturer: str, study_date: str, flipped: bool = False) -> list[str]:
+    """Write one CT series. flipped=True stores pixels with reversed rows and columns
+    (ImageOrientationPatient [-1,0,0,0,-1,0], as many scanners do for prone patients); the physical
+    geometry is identical, which makes it a pure test of orientation handling."""
     out_dir.mkdir(parents=True, exist_ok=True)
     series_uid = generate_uid(prefix=DAMU_UID_ROOT)
     positions = geom.slice_positions_scanner()
@@ -225,10 +228,14 @@ def write_ct_series(vol, geom: ScanGeometry, out_dir: Path, *, patient: dict, st
         ds.Manufacturer = manufacturer
         ds.SeriesNumber = series_number
         ds.InstanceNumber = k + 1
-        ds.PatientPosition = "HFS"
+        ds.PatientPosition = "HFP" if flipped else "HFS"
         ds.ImageType = ["ORIGINAL", "PRIMARY", "AXIAL"]
-        ds.ImagePositionPatient = [round(float(v), 4) for v in positions[k]]
-        ds.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]
+        ipp = positions[k].copy()
+        if flipped:  # first stored voxel is the opposite corner
+            ipp[0] += (geom.cols - 1) * geom.pixel_mm
+            ipp[1] += (geom.rows - 1) * geom.pixel_mm
+        ds.ImagePositionPatient = [round(float(v), 4) for v in ipp]
+        ds.ImageOrientationPatient = [-1, 0, 0, 0, -1, 0] if flipped else [1, 0, 0, 0, 1, 0]
         ds.SliceLocation = round(float(positions[k][2]), 4)
         ds.SliceThickness = geom.slice_mm
         ds.PixelSpacing = [geom.pixel_mm, geom.pixel_mm]
@@ -243,7 +250,8 @@ def write_ct_series(vol, geom: ScanGeometry, out_dir: Path, *, patient: dict, st
         ds.WindowCenter, ds.WindowWidth = 40, 400
         ds.KVP = 120
         ds.ContrastBolusAgent = "IV iohexol" if contrast else ""
-        stored = np.round(vol[k] + 1024).astype(np.int16)
+        pix = vol[k][::-1, ::-1] if flipped else vol[k]
+        stored = np.round(pix + 1024).astype(np.int16)
         ds.PixelData = stored.tobytes()
         ds.save_as(out_dir / f"CT_{k + 1:04d}.dcm", enforce_file_format=True)
     return sop_uids
@@ -330,7 +338,7 @@ def write_report_pdf(path: Path, rep: dict, patient: dict, study_date: str):
 # --------------------------------------------------------------------------------------
 # Public entry point
 # --------------------------------------------------------------------------------------
-def make_phantom(out_dir: str | Path, case: str = "lung", seed: int = 7) -> dict:
+def make_phantom(out_dir: str | Path, case: str = "lung", seed: int = 7, *, flip_diag: bool = False) -> dict:
     if case not in CASES:
         raise ValueError(f"unknown case {case!r}; choose from {sorted(CASES)}")
     out = Path(out_dir)
@@ -352,7 +360,8 @@ def make_phantom(out_dir: str | Path, case: str = "lung", seed: int = 7) -> dict
     write_ct_series(diag_vol, diag, out / "diag_ct", patient=patient,
                     study_uid=generate_uid(prefix=DAMU_UID_ROOT), for_uid=generate_uid(prefix=DAMU_UID_ROOT),
                     series_number=2, description="AXIAL 2.5mm C+", study_desc="CT DIAGNOSTIC",
-                    contrast=True, manufacturer="DamuPhantom DiagScanner", study_date="20261102")
+                    contrast=True, manufacturer="DamuPhantom DiagScanner", study_date="20261102",
+                    flipped=flip_diag)
     write_ct_series(plan_vol, plan, out / "planning_ct", patient=patient,
                     study_uid=generate_uid(prefix=DAMU_UID_ROOT), for_uid=generate_uid(prefix=DAMU_UID_ROOT),
                     series_number=1, description="RT PLANNING 3mm", study_desc="CT SIMULATION",

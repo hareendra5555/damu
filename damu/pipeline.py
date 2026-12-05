@@ -13,7 +13,7 @@ import SimpleITK as sitk
 
 from damu import __version__
 from damu.fusion.localize import SearchConfig, search
-from damu.imaging.anatomy import Anatomy, compute_anatomy
+from damu.imaging.anatomy import Anatomy, compute_anatomy, laterality_at
 from damu.imaging.registration import register, transfer_mask
 from damu.imaging.render import overlay_montage, window_for
 from damu.imaging.segmentation import mask_extent_mm, max_axial_diameter_mm, refine_on_planning, segment_lesion
@@ -71,12 +71,7 @@ def make_providers(cfg: PipelineConfig, audit: AuditLog) -> tuple[ReportReasoner
 
 def _laterality(ct: CTSeries, anat: Anatomy, mask: np.ndarray) -> str:
     k, r, c = np.nonzero(mask)
-    kc = int(round(k.mean()))
-    mid = anat.midline_col[kc]
-    if not np.isfinite(mid):
-        return "unknown"
-    off = (c.mean() - mid) * ct.spacing[0] * (np.sign(ct.iop[0]) if abs(ct.iop[0]) > 0.5 else 1.0)
-    return "left" if off > 8 else ("right" if off < -8 else "midline")
+    return laterality_at(ct, anat, ct.physical(k.mean(), r.mean(), c.mean()))
 
 
 def _save_mask(ct: CTSeries, mask: np.ndarray, path: Path) -> None:
