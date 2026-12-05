@@ -1,0 +1,586 @@
+{
+  "damu_version": "0.1.0",
+  "status": "DRAFT_READY_FOR_PHYSICIAN_REVIEW",
+  "providers": {
+    "reasoner": "offline:rule-based",
+    "localizer": "offline:classical-cad"
+  },
+  "inputs": {
+    "diagnostic_ct": "/home/claude/work/liver/diag_ct",
+    "report": "/home/claude/work/liver/report.pdf",
+    "planning_ct": "/home/claude/work/liver/planning_ct",
+    "diag_series_uid": "1.2.826.0.1.3680043.10.1561.787808339859710381736573989167299020",
+    "planning_series_uid": "1.2.826.0.1.3680043.10.1561.415348428657966067499108537134301613",
+    "planning_frame_of_reference": "1.2.826.0.1.3680043.10.1561.771561525268822278606165467227927535"
+  },
+  "report": {
+    "exam": "CT ABDOMEN WITH IV CONTRAST (PORTAL VENOUS PHASE)",
+    "iv_contrast": true,
+    "findings": [
+      {
+        "finding_id": "F1",
+        "description": "There is a 4.4 x 3.8 x 4.0 cm hypoattenuating, heterogeneously enhancing mass in hepatic segment 7 of the right lobe (series 2, image 89)",
+        "is_target": true,
+        "target_rationale": "suspicious wording in findings/impression",
+        "diagnosis": null,
+        "organ": "liver",
+        "laterality": "right",
+        "sublocation": "segment 7",
+        "size_mm": [
+          44.0,
+          38.0,
+          40.0
+        ],
+        "image_refs": [
+          {
+            "series_number": 2,
+            "image_number": 89
+          }
+        ],
+        "attenuation": "hypodense",
+        "confidence": 0.6
+      },
+      {
+        "finding_id": "F2",
+        "description": "A 1.2 cm simple cyst is noted in segment 3, benign",
+        "is_target": false,
+        "target_rationale": "benign/incidental wording: simple cyst",
+        "diagnosis": null,
+        "organ": "liver",
+        "laterality": "left",
+        "sublocation": "segment 3",
+        "size_mm": [
+          12.0
+        ],
+        "image_refs": [],
+        "attenuation": "cystic",
+        "confidence": 0.6
+      }
+    ],
+    "notes": "Parsed by offline rule-based parser; verify against report."
+  },
+  "targets": [
+    {
+      "finding": {
+        "finding_id": "F1",
+        "description": "There is a 4.4 x 3.8 x 4.0 cm hypoattenuating, heterogeneously enhancing mass in hepatic segment 7 of the right lobe (series 2, image 89)",
+        "is_target": true,
+        "target_rationale": "suspicious wording in findings/impression",
+        "diagnosis": null,
+        "organ": "liver",
+        "laterality": "right",
+        "sublocation": "segment 7",
+        "size_mm": [
+          44.0,
+          38.0,
+          40.0
+        ],
+        "image_refs": [
+          {
+            "series_number": 2,
+            "image_number": 89
+          }
+        ],
+        "attenuation": "hypodense",
+        "confidence": 0.6
+      },
+      "roi_name": "DRAFT_GTV1",
+      "status": "DRAFT_READY",
+      "blocking_issues": [],
+      "notes": [
+        "lesion poorly conspicuous on planning CT (CNR 1.2 < 3.0); registered diagnostic contour kept"
+      ],
+      "localisation": {
+        "slices_sent": 29,
+        "window": "liver",
+        "referenced_slices": [
+          24
+        ],
+        "n_boxes": 116,
+        "errors": []
+      },
+      "candidates": [
+        {
+          "candidate_id": "C5",
+          "center_mm": [
+            -80.03,
+            29.67,
+            -683.75
+          ],
+          "extent_mm": [
+            43.7,
+            38.0,
+            35.0
+          ],
+          "slice_indices": [
+            18,
+            20,
+            21,
+            22,
+            23,
+            24,
+            26,
+            27,
+            28,
+            31
+          ],
+          "n_supporting_slices": 10,
+          "mean_confidence": 0.774,
+          "labels": [
+            "hypodense focal lesion, image-left"
+          ],
+          "matches_description_votes": 1.0,
+          "laterality": "right",
+          "inside_lung_fraction": 0.007,
+          "infradiaphragmatic": true,
+          "core_hu": 46.0,
+          "shell_hu": 110.0,
+          "referenced_slice_distance_mm": 0.0,
+          "score": 0.963,
+          "score_breakdown": {
+            "laterality": 1.0,
+            "organ": 1.0,
+            "size": 0.983,
+            "attenuation": 1.0,
+            "image_reference": 1.0,
+            "detector": 0.774
+          },
+          "hard_violations": []
+        },
+        {
+          "candidate_id": "C4",
+          "center_mm": [
+            -26.6,
+            75.17,
+            -670.0
+          ],
+          "extent_mm": [
+            20.1,
+            12.2,
+            52.5
+          ],
+          "slice_indices": [
+            20,
+            21,
+            22,
+            23,
+            24,
+            26,
+            27,
+            28,
+            31,
+            33,
+            34,
+            36,
+            37,
+            40
+          ],
+          "n_supporting_slices": 14,
+          "mean_confidence": 0.653,
+          "labels": [
+            "hypodense focal lesion, image-left"
+          ],
+          "matches_description_votes": 0.93,
+          "laterality": "right",
+          "inside_lung_fraction": 0.0,
+          "infradiaphragmatic": true,
+          "core_hu": 82.0,
+          "shell_hu": 54.0,
+          "referenced_slice_distance_mm": 0.0,
+          "score": 0.774,
+          "score_breakdown": {
+            "laterality": 1.0,
+            "organ": 1.0,
+            "size": 0.647,
+            "attenuation": 0.0,
+            "image_reference": 1.0,
+            "detector": 0.63
+          },
+          "hard_violations": []
+        },
+        {
+          "candidate_id": "C12",
+          "center_mm": [
+            -72.22,
+            4.84,
+            -660.0
+          ],
+          "extent_mm": [
+            26.2,
+            34.0,
+            2.5
+          ],
+          "slice_indices": [
+            34
+          ],
+          "n_supporting_slices": 1,
+          "mean_confidence": 0.894,
+          "labels": [
+            "hypodense focal lesion, image-left"
+          ],
+          "matches_description_votes": 1.0,
+          "laterality": "right",
+          "inside_lung_fraction": 0.098,
+          "infradiaphragmatic": true,
+          "core_hu": 8.0,
+          "shell_hu": 104.0,
+          "referenced_slice_distance_mm": 23.75,
+          "score": 0.696,
+          "score_breakdown": {
+            "laterality": 1.0,
+            "organ": 1.0,
+            "size": 0.529,
+            "attenuation": 1.0,
+            "image_reference": 0.305,
+            "detector": 0.298
+          },
+          "hard_violations": []
+        },
+        {
+          "candidate_id": "C3",
+          "center_mm": [
+            11.56,
+            55.66,
+            -670.0
+          ],
+          "extent_mm": [
+            21.1,
+            24.0,
+            52.5
+          ],
+          "slice_indices": [
+            20,
+            21,
+            22,
+            23,
+            24,
+            26,
+            27,
+            28,
+            31,
+            33,
+            34,
+            36,
+            37,
+            39,
+            40
+          ],
+          "n_supporting_slices": 15,
+          "mean_confidence": 0.771,
+          "labels": [
+            "hypodense focal lesion, image-right"
+          ],
+          "matches_description_votes": 0.0,
+          "laterality": "left",
+          "inside_lung_fraction": 0.0,
+          "infradiaphragmatic": true,
+          "core_hu": 44.0,
+          "shell_hu": 111.0,
+          "referenced_slice_distance_mm": 0.0,
+          "score": 0.637,
+          "score_breakdown": {
+            "laterality": 0.0,
+            "organ": 1.0,
+            "size": 0.647,
+            "attenuation": 1.0,
+            "image_reference": 1.0,
+            "detector": 0.386
+          },
+          "hard_violations": [
+            "laterality left contradicts report (right)"
+          ]
+        },
+        {
+          "candidate_id": "C7",
+          "center_mm": [
+            -0.38,
+            -30.27,
+            -677.5
+          ],
+          "extent_mm": [
+            11.8,
+            11.8,
+            7.5
+          ],
+          "slice_indices": [
+            26,
+            27,
+            28
+          ],
+          "n_supporting_slices": 3,
+          "mean_confidence": 0.902,
+          "labels": [
+            "hypodense focal lesion, image-centre"
+          ],
+          "matches_description_votes": 0.0,
+          "laterality": "midline",
+          "inside_lung_fraction": 0.0,
+          "infradiaphragmatic": true,
+          "core_hu": 3.0,
+          "shell_hu": 106.0,
+          "referenced_slice_distance_mm": 3.75,
+          "score": 0.58,
+          "score_breakdown": {
+            "laterality": 0.4,
+            "organ": 1.0,
+            "size": 0.039,
+            "attenuation": 1.0,
+            "image_reference": 0.829,
+            "detector": 0.451
+          },
+          "hard_violations": [
+            "size 12 mm vs reported 44 mm"
+          ]
+        },
+        {
+          "candidate_id": "C2",
+          "center_mm": [
+            0.09,
+            75.34,
+            -661.25
+          ],
+          "extent_mm": [
+            37.3,
+            38.0,
+            172.5
+          ],
+          "slice_indices": [
+            0,
+            4,
+            9,
+            10,
+            11,
+            13,
+            15,
+            18,
+            20,
+            21,
+            22,
+            23,
+            24,
+            26,
+            28,
+            31,
+            33,
+            34,
+            36,
+            37,
+            40,
+            45,
+            49,
+            54,
+            58,
+            63,
+            67
+          ],
+          "n_supporting_slices": 27,
+          "mean_confidence": 0.922,
+          "labels": [
+            "hyperdense focal lesion, image-centre"
+          ],
+          "matches_description_votes": 0.0,
+          "laterality": "midline",
+          "inside_lung_fraction": 0.0,
+          "infradiaphragmatic": true,
+          "core_hu": 336.0,
+          "shell_hu": 45.0,
+          "referenced_slice_distance_mm": 0.0,
+          "score": 0.506,
+          "score_breakdown": {
+            "laterality": 0.4,
+            "organ": 1.0,
+            "size": 0.034,
+            "attenuation": 0.0,
+            "image_reference": 1.0,
+            "detector": 0.461
+          },
+          "hard_violations": [
+            "core 336 HU suggests bone/calcification",
+            "size 172 mm vs reported 44 mm",
+            "candidate is hyperdense (+291 HU vs surroundings) but finding is hypodense"
+          ]
+        },
+        {
+          "candidate_id": "C6",
+          "center_mm": [
+            89.84,
+            39.92,
+            -690.0
+          ],
+          "extent_mm": [
+            44.8,
+            60.2,
+            12.5
+          ],
+          "slice_indices": [
+            20,
+            21,
+            22,
+            23,
+            24
+          ],
+          "n_supporting_slices": 5,
+          "mean_confidence": 0.732,
+          "labels": [
+            "hyperdense focal lesion, image-right"
+          ],
+          "matches_description_votes": 0.0,
+          "laterality": "left",
+          "inside_lung_fraction": 0.0,
+          "infradiaphragmatic": true,
+          "core_hu": 106.0,
+          "shell_hu": 42.0,
+          "referenced_slice_distance_mm": 0.0,
+          "score": 0.497,
+          "score_breakdown": {
+            "laterality": 0.0,
+            "organ": 1.0,
+            "size": 0.462,
+            "attenuation": 0.0,
+            "image_reference": 1.0,
+            "detector": 0.366
+          },
+          "hard_violations": [
+            "laterality left contradicts report (right)",
+            "candidate is hyperdense (+64 HU vs surroundings) but finding is hypodense"
+          ]
+        },
+        {
+          "candidate_id": "C13",
+          "center_mm": [
+            -92.83,
+            -42.65,
+            -632.5
+          ],
+          "extent_mm": [
+            2.9,
+            2.9,
+            2.5
+          ],
+          "slice_indices": [
+            45
+          ],
+          "n_supporting_slices": 1,
+          "mean_confidence": 0.81,
+          "labels": [
+            "hyperdense focal lesion, image-left"
+          ],
+          "matches_description_votes": 0.0,
+          "laterality": "right",
+          "inside_lung_fraction": 0.0,
+          "infradiaphragmatic": false,
+          "core_hu": 87.0,
+          "shell_hu": 77.5,
+          "referenced_slice_distance_mm": 51.25,
+          "score": 0.432,
+          "score_breakdown": {
+            "laterality": 1.0,
+            "organ": 1.0,
+            "size": 0.001,
+            "attenuation": 0.0,
+            "image_reference": 0.077,
+            "detector": 0.135
+          },
+          "hard_violations": [
+            "size 3 mm vs reported 44 mm"
+          ]
+        }
+      ],
+      "decision": {
+        "finding_id": "F1",
+        "selected_candidate_id": "C5",
+        "confidence": 0.95,
+        "rationale": "Highest-scoring consistent candidate (0.96): right, 44x38x35 mm, 10 slices.",
+        "concerns": []
+      },
+      "diag_segmentation": {
+        "stats": {
+          "core_hu": 45.5,
+          "background_hu": 109.1,
+          "noise_hu": 13.3,
+          "threshold_hu": 77.3,
+          "contrast_hu": -63.6,
+          "volume_cc": 34.08,
+          "boundary_fraction": 0.0
+        },
+        "warnings": []
+      },
+      "planning_refinement": {
+        "used": false,
+        "stats": {
+          "core_hu": 36.5,
+          "background_hu": 57.0,
+          "noise_hu": 17.8,
+          "threshold_hu": 46.7,
+          "contrast_hu": -20.5,
+          "volume_cc": 33.97,
+          "boundary_fraction": 0.0,
+          "dice_vs_prior": 0.949,
+          "volume_ratio_vs_prior": 1.003,
+          "cnr": 1.15
+        },
+        "warnings": [
+          "lesion poorly conspicuous on planning CT (CNR 1.2 < 3.0); registered diagnostic contour kept"
+        ]
+      },
+      "metrics": {
+        "volume_cc": 33.88,
+        "extent_mm_xyz": [
+          43.8,
+          38.8,
+          39.0
+        ],
+        "max_axial_diameter_mm": 44.0,
+        "reported_size_mm": [
+          44.0,
+          38.0,
+          40.0
+        ],
+        "size_ratio_vs_report": 0.99,
+        "centroid_planning_mm": [
+          -67.9,
+          9.5,
+          -450.9
+        ],
+        "laterality_measured": "right",
+        "registration_ncc": 0.83,
+        "registration_kind": "rigid",
+        "refined_on_planning_ct": false,
+        "candidate_score": 0.963,
+        "adjudication_confidence": 0.95
+      },
+      "reviews": [
+        {
+          "acceptable": true,
+          "issues": [],
+          "confidence": 0.6,
+          "reviewer": "offline:rule-based"
+        },
+        {
+          "acceptable": null,
+          "issues": [
+            "visual review not performed (offline mode)"
+          ],
+          "confidence": 0.0,
+          "reviewer": "offline:classical-cad"
+        }
+      ]
+    }
+  ],
+  "warnings": [],
+  "timings_s": {
+    "load": 0.28,
+    "report_parse": 0.0,
+    "anatomy": 1.83,
+    "registration": 11.41,
+    "target_F1": 2.32
+  },
+  "disclaimer": "DRAFT contours for physician review only. Not approved for clinical use.",
+  "registration": {
+    "kind": "rigid",
+    "ncc_body": 0.83,
+    "metric": -1.145,
+    "optimizer": "RegularStepGradientDescentOptimizerv4: Step too small after 24 iterations. Current step (0.00094037) is less than minimum step (0.001)."
+  },
+  "rtstruct": "/home/claude/work/out_liver/RTSTRUCT_DAMU_DRAFT.dcm"
+}

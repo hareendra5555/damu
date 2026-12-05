@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "damu"
+version = "0.1.0"
+description = "Draft radiotherapy GTV contours from diagnostic CT + radiology report via Claude/Gemini model fusion"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "scikit-image>=0.22",
+  "opencv-python-headless>=4.8",
+  "SimpleITK>=2.3",
+  "pydicom>=3.0",
+  "pydantic>=2.6",
+  "pdfplumber>=0.11",
+  "pypdf>=4.0",
+  "reportlab>=4.0",
+]
+
+[project.optional-dependencies]
+live = ["anthropic>=0.40", "google-genai>=1.0"]
+dev = ["pytest>=8", "rt-utils>=1.2"]
+
+[project.scripts]
+damu = "damu.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["damu*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]

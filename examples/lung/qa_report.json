@@ -1,0 +1,447 @@
+{
+  "damu_version": "0.1.0",
+  "status": "DRAFT_READY_FOR_PHYSICIAN_REVIEW",
+  "providers": {
+    "reasoner": "offline:rule-based",
+    "localizer": "offline:classical-cad"
+  },
+  "inputs": {
+    "diagnostic_ct": "/home/claude/work/lung/diag_ct",
+    "report": "/home/claude/work/lung/report.pdf",
+    "planning_ct": "/home/claude/work/lung/planning_ct",
+    "diag_series_uid": "1.2.826.0.1.3680043.10.1561.912007941162254177253916766797964893",
+    "planning_series_uid": "1.2.826.0.1.3680043.10.1561.137015052904368872152178708018306864",
+    "planning_frame_of_reference": "1.2.826.0.1.3680043.10.1561.764030610710646370999807617946813716"
+  },
+  "report": {
+    "exam": "CT CHEST WITH IV CONTRAST",
+    "iv_contrast": true,
+    "findings": [
+      {
+        "finding_id": "F1",
+        "description": "Lungs: There is a 3.2 x 2.8 x 3.0 cm lobulated, spiculated soft tissue mass in the right lower lobe, posterior basal segment (series 2, image 57)",
+        "is_target": true,
+        "target_rationale": "suspicious wording in findings/impression",
+        "diagnosis": null,
+        "organ": "lung",
+        "laterality": "right",
+        "sublocation": "right lower lobe, posterior basal segment",
+        "size_mm": [
+          32.0,
+          28.0,
+          30.0
+        ],
+        "image_refs": [
+          {
+            "series_number": 2,
+            "image_number": 57
+          }
+        ],
+        "attenuation": "soft_tissue",
+        "confidence": 0.6
+      },
+      {
+        "finding_id": "F2",
+        "description": "Incidental 7 mm solid nodule in the left upper lobe, likely benign granuloma; follow-up per Fleischner guidelines",
+        "is_target": false,
+        "target_rationale": "benign/incidental wording: Incidental",
+        "diagnosis": null,
+        "organ": "lung",
+        "laterality": "left",
+        "sublocation": "left upper lobe",
+        "size_mm": [
+          7.0
+        ],
+        "image_refs": [],
+        "attenuation": "soft_tissue",
+        "confidence": 0.6
+      }
+    ],
+    "notes": "Parsed by offline rule-based parser; verify against report."
+  },
+  "targets": [
+    {
+      "finding": {
+        "finding_id": "F1",
+        "description": "Lungs: There is a 3.2 x 2.8 x 3.0 cm lobulated, spiculated soft tissue mass in the right lower lobe, posterior basal segment (series 2, image 57)",
+        "is_target": true,
+        "target_rationale": "suspicious wording in findings/impression",
+        "diagnosis": null,
+        "organ": "lung",
+        "laterality": "right",
+        "sublocation": "right lower lobe, posterior basal segment",
+        "size_mm": [
+          32.0,
+          28.0,
+          30.0
+        ],
+        "image_refs": [
+          {
+            "series_number": 2,
+            "image_number": 57
+          }
+        ],
+        "attenuation": "soft_tissue",
+        "confidence": 0.6
+      },
+      "roi_name": "DRAFT_GTV1",
+      "status": "DRAFT_READY",
+      "blocking_issues": [],
+      "notes": [],
+      "localisation": {
+        "slices_sent": 30,
+        "window": "lung",
+        "referenced_slices": [
+          56
+        ],
+        "n_boxes": 16,
+        "errors": []
+      },
+      "candidates": [
+        {
+          "candidate_id": "C1",
+          "center_mm": [
+            -81.92,
+            29.55,
+            -606.25
+          ],
+          "extent_mm": [
+            33.0,
+            29.0,
+            30.0
+          ],
+          "slice_indices": [
+            50,
+            51,
+            52,
+            54,
+            55,
+            56,
+            59,
+            60,
+            61
+          ],
+          "n_supporting_slices": 9,
+          "mean_confidence": 0.912,
+          "labels": [
+            "hyperdense focal lesion, image-left"
+          ],
+          "matches_description_votes": 1.0,
+          "laterality": "right",
+          "inside_lung_fraction": 1.0,
+          "infradiaphragmatic": false,
+          "core_hu": 55.0,
+          "shell_hu": -849.0,
+          "referenced_slice_distance_mm": 0.0,
+          "score": 0.972,
+          "score_breakdown": {
+            "laterality": 1.0,
+            "organ": 1.0,
+            "size": 0.927,
+            "attenuation": 1.0,
+            "image_reference": 1.0,
+            "detector": 0.912
+          },
+          "hard_violations": []
+        },
+        {
+          "candidate_id": "C4",
+          "center_mm": [
+            -72.22,
+            4.84,
+            -657.5
+          ],
+          "extent_mm": [
+            26.2,
+            34.0,
+            2.5
+          ],
+          "slice_indices": [
+            35
+          ],
+          "n_supporting_slices": 1,
+          "mean_confidence": 0.903,
+          "labels": [
+            "hypodense focal lesion, image-left"
+          ],
+          "matches_description_votes": 0.0,
+          "laterality": "right",
+          "inside_lung_fraction": 0.244,
+          "infradiaphragmatic": false,
+          "core_hu": -747.0,
+          "shell_hu": 55.0,
+          "referenced_slice_distance_mm": 51.25,
+          "score": 0.504,
+          "score_breakdown": {
+            "laterality": 1.0,
+            "organ": 0.488,
+            "size": 0.861,
+            "attenuation": 0.0,
+            "image_reference": 0.077,
+            "detector": 0.15
+          },
+          "hard_violations": [
+            "candidate core is air density (-747 HU) but finding is soft_tissue"
+          ]
+        },
+        {
+          "candidate_id": "C5",
+          "center_mm": [
+            -72.22,
+            4.84,
+            -472.5
+          ],
+          "extent_mm": [
+            26.2,
+            34.0,
+            2.5
+          ],
+          "slice_indices": [
+            109
+          ],
+          "n_supporting_slices": 1,
+          "mean_confidence": 0.874,
+          "labels": [
+            "hypodense focal lesion, image-left"
+          ],
+          "matches_description_votes": 0.0,
+          "laterality": "right",
+          "inside_lung_fraction": 0.244,
+          "infradiaphragmatic": false,
+          "core_hu": -758.5,
+          "shell_hu": -13.5,
+          "referenced_slice_distance_mm": 131.25,
+          "score": 0.492,
+          "score_breakdown": {
+            "laterality": 1.0,
+            "organ": 0.488,
+            "size": 0.861,
+            "attenuation": 0.0,
+            "image_reference": 0.001,
+            "detector": 0.146
+          },
+          "hard_violations": [
+            "candidate core is air density (-758 HU) but finding is soft_tissue"
+          ]
+        },
+        {
+          "candidate_id": "C3",
+          "center_mm": [
+            -123.83,
+            4.55,
+            -565.0
+          ],
+          "extent_mm": [
+            3.2,
+            5.0,
+            20.0
+          ],
+          "slice_indices": [
+            70,
+            74
+          ],
+          "n_supporting_slices": 2,
+          "mean_confidence": 0.633,
+          "labels": [
+            "hypodense focal lesion, image-left"
+          ],
+          "matches_description_votes": 0.0,
+          "laterality": "right",
+          "inside_lung_fraction": 0.407,
+          "infradiaphragmatic": false,
+          "core_hu": -656.0,
+          "shell_hu": -167.0,
+          "referenced_slice_distance_mm": 30.0,
+          "score": 0.491,
+          "score_breakdown": {
+            "laterality": 1.0,
+            "organ": 0.814,
+            "size": 0.314,
+            "attenuation": 0.0,
+            "image_reference": 0.223,
+            "detector": 0.211
+          },
+          "hard_violations": [
+            "candidate core is air density (-656 HU) but finding is soft_tissue"
+          ]
+        },
+        {
+          "candidate_id": "C6",
+          "center_mm": [
+            71.86,
+            4.84,
+            -472.5
+          ],
+          "extent_mm": [
+            26.2,
+            34.0,
+            2.5
+          ],
+          "slice_indices": [
+            109
+          ],
+          "n_supporting_slices": 1,
+          "mean_confidence": 0.869,
+          "labels": [
+            "hypodense focal lesion, image-right"
+          ],
+          "matches_description_votes": 0.0,
+          "laterality": "left",
+          "inside_lung_fraction": 0.24,
+          "infradiaphragmatic": false,
+          "core_hu": -753.0,
+          "shell_hu": 0.0,
+          "referenced_slice_distance_mm": 131.25,
+          "score": 0.29,
+          "score_breakdown": {
+            "laterality": 0.0,
+            "organ": 0.48,
+            "size": 0.861,
+            "attenuation": 0.0,
+            "image_reference": 0.001,
+            "detector": 0.145
+          },
+          "hard_violations": [
+            "laterality left contradicts report (right)",
+            "candidate core is air density (-753 HU) but finding is soft_tissue"
+          ]
+        },
+        {
+          "candidate_id": "C2",
+          "center_mm": [
+            71.97,
+            4.49,
+            -642.5
+          ],
+          "extent_mm": [
+            48.0,
+            65.2,
+            10.0
+          ],
+          "slice_indices": [
+            40,
+            42
+          ],
+          "n_supporting_slices": 2,
+          "mean_confidence": 0.894,
+          "labels": [
+            "hypodense focal lesion, image-right"
+          ],
+          "matches_description_votes": 0.0,
+          "laterality": "left",
+          "inside_lung_fraction": 0.158,
+          "infradiaphragmatic": false,
+          "core_hu": -850.0,
+          "shell_hu": 41.0,
+          "referenced_slice_distance_mm": 32.5,
+          "score": 0.172,
+          "score_breakdown": {
+            "laterality": 0.0,
+            "organ": 0.316,
+            "size": 0.173,
+            "attenuation": 0.0,
+            "image_reference": 0.197,
+            "detector": 0.298
+          },
+          "hard_violations": [
+            "laterality left contradicts report (right)",
+            "candidate core is air density (-850 HU) but finding is soft_tissue"
+          ]
+        }
+      ],
+      "decision": {
+        "finding_id": "F1",
+        "selected_candidate_id": "C1",
+        "confidence": 0.95,
+        "rationale": "Highest-scoring consistent candidate (0.97): right, 33x29x30 mm, 9 slices.",
+        "concerns": []
+      },
+      "diag_segmentation": {
+        "stats": {
+          "core_hu": 54.9,
+          "background_hu": -849.3,
+          "noise_hu": 11.9,
+          "threshold_hu": -397.2,
+          "contrast_hu": 904.2,
+          "volume_cc": 13.72,
+          "boundary_fraction": 0.0
+        },
+        "warnings": []
+      },
+      "planning_refinement": {
+        "used": true,
+        "stats": {
+          "core_hu": 37.1,
+          "background_hu": -849.4,
+          "noise_hu": 16.3,
+          "threshold_hu": -406.2,
+          "contrast_hu": 886.5,
+          "volume_cc": 13.75,
+          "boundary_fraction": 0.0,
+          "dice_vs_prior": 0.966,
+          "volume_ratio_vs_prior": 1.005,
+          "cnr": 54.39
+        },
+        "warnings": []
+      },
+      "metrics": {
+        "volume_cc": 13.75,
+        "extent_mm_xyz": [
+          31.2,
+          27.5,
+          30.0
+        ],
+        "max_axial_diameter_mm": 32.9,
+        "reported_size_mm": [
+          32.0,
+          28.0,
+          30.0
+        ],
+        "size_ratio_vs_report": 0.98,
+        "centroid_planning_mm": [
+          -71.8,
+          6.4,
+          -371.1
+        ],
+        "laterality_measured": "right",
+        "registration_ncc": 0.83,
+        "registration_kind": "rigid",
+        "refined_on_planning_ct": true,
+        "candidate_score": 0.972,
+        "adjudication_confidence": 0.95
+      },
+      "reviews": [
+        {
+          "acceptable": true,
+          "issues": [],
+          "confidence": 0.6,
+          "reviewer": "offline:rule-based"
+        },
+        {
+          "acceptable": null,
+          "issues": [
+            "visual review not performed (offline mode)"
+          ],
+          "confidence": 0.0,
+          "reviewer": "offline:classical-cad"
+        }
+      ]
+    }
+  ],
+  "warnings": [],
+  "timings_s": {
+    "load": 0.34,
+    "report_parse": 0.0,
+    "anatomy": 1.86,
+    "registration": 10.6,
+    "target_F1": 2.05
+  },
+  "disclaimer": "DRAFT contours for physician review only. Not approved for clinical use.",
+  "registration": {
+    "kind": "rigid",
+    "ncc_body": 0.83,
+    "metric": -1.1464,
+    "optimizer": "RegularStepGradientDescentOptimizerv4: Step too small after 21 iterations. Current step (0.00094037) is less than minimum step (0.001)."
+  },
+  "rtstruct": "/home/claude/work/out_lung/RTSTRUCT_DAMU_DRAFT.dcm"
+}
