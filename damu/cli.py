@@ -48,6 +48,10 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--reference", required=True, help="reference mask (NIfTI/MHA) in planning CT space")
     e.add_argument("--roi", default=None)
 
+    sv = sub.add_parser("serve", help="run the HTTP API + web UI")
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--port", type=int, default=8000)
+
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -88,6 +92,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"RTSTRUCT: {qa['rtstruct']}")
         print(f"report:   {a.out}/summary.md")
         return 0 if qa.get("rtstruct") else 1
+    if a.cmd == "serve":
+        import uvicorn
+
+        uvicorn.run("damu.service.app:app_factory", factory=True, host=a.host, port=a.port, proxy_headers=True,
+                    forwarded_allow_ips="*", log_config=None, access_log=False)
+        return 0
     if a.cmd == "evaluate":
         from damu.qa.evaluate import evaluate_rtstruct
 

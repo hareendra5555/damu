@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     job_timeout_s: int = Field(1800, ge=60)
     job_ttl_hours: float = Field(24.0, gt=0, description="results (possibly PHI) are deleted after this")
     max_queued_jobs: int = Field(20, ge=1)
+    rate_limit_per_hour: int = Field(60, ge=1, description="job submissions per client IP per hour")
     cors_origins: str = ""
     log_json: bool = True
     log_level: str = "INFO"

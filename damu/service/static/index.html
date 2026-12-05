@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Damu - draft tumour contours for radiotherapy planning</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 fill=%22%2305080C%22/%3E%3Cpath d=%22M8 3c3 0 5 2 5 5s-2 5-5 5-5-2-5-5 2-5 5-5z%22 fill=%22none%22 stroke=%22%23D7262B%22 stroke-width=%222%22/%3E%3C/svg%3E">
+<style>
+:root{
+  --lightbox:#E9EEF2; --panel:#F7F9FA; --ink:#13233A; --ink-2:#4A5A6E; --rule:#C9D3DC;
+  --film:#05080C; --gtv:#D7262B; --ok:#1F7A4D; --warn:#A8620A;
+  --head:"DIN Alternate","DIN Condensed","Bahnschrift","Barlow Semi Condensed","Arial Narrow",sans-serif;
+  --body:"Avenir Next","Segoe UI","Helvetica Neue",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--lightbox);color:var(--ink);font:15px/1.5 var(--body)}
+h1,h2,h3{font-family:var(--head);font-weight:600;letter-spacing:.01em;margin:0}
+h1{font-size:34px;line-height:1}
+h2{font-size:21px;margin-bottom:10px}
+h3{font-size:16px;margin:18px 0 6px}
+p{margin:0 0 10px;max-width:68ch}
+a{color:var(--ink)}
+.num{font-variant-numeric:tabular-nums}
+.shell{display:grid;grid-template-columns:340px 1fr;min-height:100vh}
+.console{background:var(--panel);border-right:1px solid var(--rule);padding:28px 24px;display:flex;flex-direction:column;gap:26px}
+.brand p{color:var(--ink-2);margin-top:10px;font-size:14px}
+.draft{border-left:3px solid var(--gtv);padding:4px 0 4px 10px;font-size:13px;color:var(--ink-2)}
+fieldset{border:0;padding:0;margin:0}
+legend{font-family:var(--head);font-size:17px;font-weight:600;margin-bottom:8px;padding:0}
+.choice{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button,.btn{font:600 14px var(--body);border-radius:4px;border:1px solid var(--ink);background:var(--ink);color:#fff;padding:9px 12px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,.job:focus-visible{outline:3px solid #3B82C4;outline-offset:2px}
+label{display:block;font-size:13px;color:var(--ink-2);margin:8px 0 3px}
+label.inline{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}
+input[type=file],input[type=password]{width:100%;font-size:13px}
+input[type=password]{padding:7px 8px;border:1px solid var(--rule);border-radius:4px;background:#fff}
+.hint{font-size:12.5px;color:var(--ink-2);margin-top:6px}
+.providers{font-size:13px;color:var(--ink-2)}
+.providers b{color:var(--ink);font-weight:600}
+.jobs{list-style:none;margin:0;padding:0;font-size:13px}
+.job{display:flex;justify-content:space-between;gap:8px;padding:6px 4px;border-bottom:1px solid var(--rule);cursor:pointer}
+.job:hover{background:#EEF2F5}
+.lightbox{padding:32px 40px 60px;max-width:1240px}
+.empty{margin-top:12vh;max-width:56ch}
+.empty h2{font-size:30px}
+.status{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.status h2{margin:0;font-size:26px}
+.badge{font:600 13px var(--body);padding:3px 9px;border-radius:3px;border:1px solid currentColor}
+.badge.ok{color:var(--ok)} .badge.warn{color:var(--warn)} .badge.bad{color:var(--gtv)} .badge.run{color:var(--ink-2)}
+ol.stages{list-style:none;counter-reset:s;padding:0;margin:0 0 24px;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--ink-2)}
+ol.stages li{counter-increment:s}
+ol.stages li::before{content:counter(s) " ";font-family:var(--head);color:var(--rule)}
+ol.stages li.done{color:var(--ink)} ol.stages li.done::before{color:var(--ok)}
+ol.stages li.now{color:var(--ink);font-weight:600} ol.stages li.now::before{color:var(--gtv)}
+.films{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:22px;margin:8px 0 8px}
+figure{margin:0}
+.film{background:var(--film);padding:10px;border-radius:2px;box-shadow:0 0 0 1px #0002,0 18px 40px -22px #0B1B3399}
+.film img{display:block;width:100%;height:auto;image-rendering:auto}
+figcaption{font-size:13px;color:var(--ink-2);margin-top:6px}
+.legend{display:inline-block;width:18px;height:3px;background:var(--gtv);vertical-align:middle;margin-right:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;color:var(--ink-2)}
+td.num,th.num{text-align:right}
+.measure{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:2px 20px;margin:6px 0}
+.measure div{border-top:1px solid var(--rule);padding:8px 0}
+.measure span{display:block;font-size:12.5px;color:var(--ink-2)}
+.measure strong{font-family:var(--head);font-size:23px;font-weight:600;white-space:nowrap}
+.nowrap{white-space:nowrap}
+.status h2.ok{color:var(--ok)} .status h2.warn{color:var(--warn)} .status h2.bad{color:var(--gtv)}
+.issues li{margin:3px 0} .issues .block{color:var(--gtv)}
+.downloads{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.rationale{border-left:3px solid var(--rule);padding-left:12px;color:var(--ink-2)}
+.error{color:var(--gtv);font-size:14px;margin-top:8px}
+.muted{color:var(--ink-2)}
+@media (max-width:900px){.shell{grid-template-columns:1fr}.console{border-right:0;border-bottom:1px solid var(--rule)}.lightbox{padding:22px 18px}.grid2{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:no-preference){.film img{animation:develop .9s ease-out}@keyframes develop{from{filter:brightness(2.2) contrast(.4)}to{filter:none}}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="console" aria-label="Run a case">
+    <div class="brand">
+      <h1>Damu</h1>
+      <p>Drafts the tumour contour on a radiotherapy planning CT, using the radiologist's CT and report.</p>
+      <div class="draft">Research prototype. Every contour is an unapproved draft for the treating physician to review.</div>
+    </div>
+
+    <fieldset id="keyBox" hidden>
+      <legend>API key</legend>
+      <input type="password" id="apiKey" autocomplete="off" aria-label="API key">
+      <div class="hint">Kept in this browser tab only.</div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Try a synthetic patient</legend>
+      <p class="hint" style="margin-top:0">Each one has a real target and a benign look-alike, and a planning CT taken in a different position.</p>
+      <div class="choice">
+        <button data-case="lung">Lung mass</button>
+        <button data-case="liver">Liver mass</button>
+      </div>
+      <label class="inline"><input type="checkbox" id="flip"> Diagnostic CT stored prone-style</label>
+    </fieldset>
+
+    <fieldset id="uploadBox" hidden>
+      <legend>Your own case</legend>
+      <form id="uploadForm">
+        <label for="fDiag">Diagnostic CT (zip of the series)</label><input id="fDiag" type="file" accept=".zip" required>
+        <label for="fPlan">Planning CT (zip of the series)</label><input id="fPlan" type="file" accept=".zip" required>
+        <label for="fRep">Radiology report (PDF or text)</label><input id="fRep" type="file" accept=".pdf,.txt" required>
+        <label class="inline"><input type="checkbox" id="deform"> Deformable registration</label>
+        <button type="submit" style="margin-top:10px;width:100%">Upload and contour</button>
+        <div class="hint" id="upProg"></div>
+      </form>
+    </fieldset>
+    <p class="hint" id="noUploads" hidden>Uploads are switched off on this server, so only synthetic patients can be run here.</p>
+
+    <div>
+      <h2 style="font-size:17px">Recent runs</h2>
+      <ul class="jobs" id="jobs"><li class="muted">No runs yet.</li></ul>
+    </div>
+    <div class="providers" id="providers"></div>
+    <div class="error" id="err" role="alert"></div>
+  </aside>
+
+  <main class="lightbox" id="main">
+    <section class="empty" id="empty">
+      <h2>Choose a patient to start.</h2>
+      <p>Damu reads the report, asks the image model to find every lesion, rejects the ones that contradict the report, contours the target on the diagnostic CT and carries it onto the planning CT. A run takes about half a minute.</p>
+    </section>
+    <section id="result" hidden></section>
+  </main>
+</div>
+
+<script>
+const STAGES=[["queued","Queued"],["prepare","Preparing inputs"],["loading inputs","Loading CT"],["reading report","Reading report"],
+  ["segmenting anatomy","Finding anatomy"],["registering","Aligning scans"],["target","Locating and contouring"],["writing RTSTRUCT","Writing RTSTRUCT"]];
+const LABEL={DRAFT_READY_FOR_PHYSICIAN_REVIEW:["Draft ready for review","ok"],DRAFT_NEEDS_ATTENTION:["Draft needs attention","warn"],
+  NO_CONTOUR_PRODUCED:["No contour: needs a person","bad"],NO_TARGET_IN_REPORT:["Report names no target","warn"]};
+const $=s=>document.querySelector(s);
+let info=null, pollTimer=null, blobs=[];
+const key=()=>sessionStorage.getItem("damuKey")||"";
+$("#apiKey").addEventListener("input",e=>sessionStorage.setItem("damuKey",e.target.value.trim()));
+$("#apiKey").value=key();
+
+function el(tag,attrs={},...kids){const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(k==="class")n.className=v;else if(k==="text")n.textContent=v;else n.setAttribute(k,v)}
+  for(const c of kids){if(c==null)continue;n.append(c instanceof Node?c:document.createTextNode(String(c)))}return n}
+function showErr(m){$("#err").textContent=m||""}
+async function api(path,opts={}){
+  const headers=Object.assign({},opts.headers||{});if(key())headers["X-API-Key"]=key();
+  const r=await fetch(path,Object.assign({},opts,{headers}));
+  if(!r.ok){let d=r.statusText;try{d=(await r.json()).detail||d}catch(_){}
+    if(r.status===401)d="The API key is missing or wrong. Enter it at the top of the panel.";throw new Error(d)}
+  return r;
+}
+async function loadInfo(){
+  info=await (await fetch("/v1/info")).json();
+  $("#keyBox").hidden=!info.auth_required;
+  $("#uploadBox").hidden=!info.uploads_enabled;$("#noUploads").hidden=info.uploads_enabled;
+  const p=info.providers;
+  $("#providers").replaceChildren(el("div",{},"Report reasoning: ",el("b",{text:p.reasoner})),el("div",{},"Image search: ",el("b",{text:p.localizer})),
+    el("div",{},"Results are deleted after ",String(info.job_ttl_hours)," h. Version ",info.version,"."));
+}
+async function refreshJobs(){
+  try{const jobs=await (await api("/v1/jobs?limit=8")).json();const ul=$("#jobs");ul.replaceChildren();
+    if(!jobs.length){ul.append(el("li",{class:"muted",text:"No runs yet."}));return}
+    for(const j of jobs){const name=j.kind==="demo"?`Synthetic ${j.options.case}`:"Uploaded case";
+      const li=el("li",{class:"job",tabindex:"0"},el("span",{},name),el("span",{class:"muted num"},j.state==="succeeded"?(LABEL[j.result_status]||[j.result_status])[0]:j.state));
+      li.onclick=()=>follow(j.id);li.onkeydown=e=>{if(e.key==="Enter")follow(j.id)};ul.append(li)}}catch(e){}
+}
+document.querySelectorAll("[data-case]").forEach(b=>b.onclick=async()=>{
+  showErr("");setBusy(true);
+  try{const r=await api("/v1/demo-jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({case:b.dataset.case,flip_diag:$("#flip").checked})});
+    follow((await r.json()).job_id)}catch(e){showErr(e.message);setBusy(false)}});
+$("#uploadForm").addEventListener("submit",e=>{e.preventDefault();showErr("");
+  const fd=new FormData();fd.append("diag_ct",$("#fDiag").files[0]);fd.append("planning_ct",$("#fPlan").files[0]);fd.append("report",$("#fRep").files[0]);
+  fd.append("options",JSON.stringify({deformable:$("#deform").checked}));
+  const x=new XMLHttpRequest();x.open("POST","/v1/jobs");if(key())x.setRequestHeader("X-API-Key",key());
+  x.upload.onprogress=ev=>{if(ev.lengthComputable)$("#upProg").textContent=`Uploading ${Math.round(ev.loaded/ev.total*100)}%`};
+  x.onload=()=>{$("#upProg").textContent="";let d={};try{d=JSON.parse(x.responseText)}catch(_){}
+    if(x.status===202)follow(d.job_id);else{showErr(x.status===401?"The API key is missing or wrong.":(d.detail||`Upload failed (${x.status})`));setBusy(false)}};
+  x.onerror=()=>{showErr("Upload failed: the server could not be reached.");setBusy(false)};setBusy(true);x.send(fd)});
+function setBusy(b){document.querySelectorAll("[data-case],#uploadForm button").forEach(x=>x.disabled=b)}
+
+function stageIndex(stage,state){if(state==="succeeded")return STAGES.length;if(!stage)return 0;
+  if(/generating|unpacking|starting/.test(stage))return 1;for(let i=STAGES.length-1;i>=0;i--)if(stage.startsWith(STAGES[i][0]))return i;return 1}
+function renderProgress(job){
+  const now=stageIndex(job.stage,job.state);
+  const ol=el("ol",{class:"stages"});STAGES.forEach(([_,t],i)=>ol.append(el("li",{class:i<now?"done":i===now?"now":""},t)));
+  const box=$("#result");box.hidden=false;$("#empty").hidden=true;
+  box.replaceChildren(el("div",{class:"status"},el("h2",{text:job.state==="queued"?"Waiting for a worker":"Working"}),
+    el("span",{class:"badge run"},job.stage||job.state),job.duration_s!=null?el("span",{class:"muted num"},`${Math.round(job.duration_s)} s`):null),ol);
+}
+async function follow(id){
+  clearTimeout(pollTimer);setBusy(true);
+  try{const job=await (await api(`/v1/jobs/${id}`)).json();
+    if(job.state==="succeeded"){await renderResult(job);setBusy(false);refreshJobs();return}
+    if(["failed","cancelled","expired"].includes(job.state)){renderFailure(job);setBusy(false);refreshJobs();return}
+    renderProgress(job);pollTimer=setTimeout(()=>follow(id),1200)}catch(e){showErr(e.message);setBusy(false)}
+}
+function renderFailure(job){
+  $("#empty").hidden=true;const box=$("#result");box.hidden=false;
+  const msg={expired:"This run's results were deleted after the retention period.",cancelled:"This run was cancelled."}[job.state]||job.error||"The run failed.";
+  box.replaceChildren(el("div",{class:"status"},el("h2",{text:"No result"}),el("span",{class:"badge bad"},job.state)),el("p",{text:msg}),
+    el("p",{class:"muted",text:"Fix the input named in the message and run the case again."}));
+}
+async function blobUrl(path){const b=await (await api(path)).blob();const u=URL.createObjectURL(b);blobs.push(u);return u}
+async function download(path,name){const a=el("a",{href:await blobUrl(path),download:name});document.body.append(a);a.click();a.remove()}
+async function renderResult(job){
+  blobs.forEach(URL.revokeObjectURL);blobs=[];
+  const base=`/v1/jobs/${job.id}/files/`;const qa=await (await api(base+"qa_report.json")).json();
+  const [title,tone]=LABEL[qa.status]||[qa.status,"warn"];
+  const box=$("#result");box.hidden=false;$("#empty").hidden=true;
+  const parts=[el("div",{class:"status"},el("h2",{class:tone,text:title}),
+    el("span",{class:"muted num"},`Finished in ${Math.round(job.duration_s||0)} s`))];
+  if(job.evaluation){const ev=job.evaluation;
+    parts.push(el("p",{class:"muted"},"Synthetic patient, so the true tumour is known. Compared with it:"),
+      el("div",{class:"measure"},...[["Dice overlap",ev.dice.toFixed(3)],["95% boundary distance",ev.hd95_mm+" mm"],["Centre error",ev.centroid_error_mm+" mm"],
+        ["Volume, draft / true",`${ev.volume_pred_cc.toFixed(1)} / ${ev.volume_ref_cc.toFixed(1)} cc`]].map(([k,v])=>el("div",{},el("span",{text:k}),el("strong",{class:"num",text:v})))))}
+  for(const t of qa.targets){
+    parts.push(el("h3",{text:`${t.roi_name}: ${t.finding.description}`}));
+    const pngP=(job.files||[]).find(f=>f===`overlays/${t.roi_name}_planning.png`), pngD=(job.files||[]).find(f=>f===`overlays/${t.roi_name}_diagnostic.png`);
+    if(pngP||pngD){const films=el("div",{class:"films"});
+      for(const [f,cap] of [[pngP,"On the planning CT, where it will be used"],[pngD,"On the radiologist's CT, where it was drawn"]]){if(!f)continue;
+        const img=el("img",{alt:`${t.roi_name} ${cap}`});films.append(el("figure",{},el("div",{class:"film"},img),el("figcaption",{},el("span",{class:"legend"}),cap)));
+        blobUrl(base+f).then(u=>img.src=u)}
+      parts.push(films)}
+    if(t.metrics){const m=t.metrics;parts.push(el("div",{class:"measure"},...[["Volume",m.volume_cc+" cc"],["Longest axial diameter",m.max_axial_diameter_mm+" mm"],
+      ["Reported size",(m.reported_size_mm||[]).join(" × ")+" mm"],["Side",m.laterality_measured],["Scan alignment (NCC)",String(m.registration_ncc)]]
+      .map(([k,v])=>el("div",{},el("span",{text:k}),el("strong",{class:"num",text:v})))))}
+    const left=el("div"),right=el("div");
+    if(t.decision){left.append(el("h3",{text:"Why this lesion"}),el("p",{class:"rationale",text:t.decision.rationale}))}
+    if(t.candidates&&t.candidates.length){const tb=el("table",{},el("thead",{},el("tr",{},...["Candidate","Side","Size (mm)","Score","Rejected because"].map((h,i)=>el("th",{class:i===3?"num":""},h)))));
+      const body=el("tbody");for(const c of t.candidates.slice(0,6))body.append(el("tr",{},el("td",{},c.candidate_id+(t.decision&&c.candidate_id===t.decision.selected_candidate_id?" (chosen)":"")),
+        el("td",{},c.laterality),el("td",{class:"num nowrap"},c.extent_mm.map(v=>Math.round(v)).join(" × ")),el("td",{class:"num"},c.score.toFixed(2)),el("td",{class:"muted"},c.hard_violations.join("; "))));
+      tb.append(body);right.append(el("h3",{text:"What the image search found"}),tb)}
+    parts.push(left,right);
+    const items=[...t.blocking_issues.map(x=>el("li",{class:"block"},x)),...t.notes.map(x=>el("li",{},x)),
+      ...(t.reviews||[]).map(r=>el("li",{},`Review by ${r.reviewer}: `,r.acceptable===true?"no problems found":r.acceptable===false?`problems found: ${r.issues.join("; ")}`:(r.issues.join("; ")||"not performed")))];
+    if(items.length)parts.push(el("h3",{text:"Checks"}),el("ul",{class:"issues"},...items));
+  }
+  const rep=qa.report.findings;
+  if(rep.length){const tb=el("table",{},el("thead",{},el("tr",{},...["Finding","Treat?","Organ","Side","Size (mm)"].map(h=>el("th",{},h)))));const body=el("tbody");
+    for(const f of rep)body.append(el("tr",{},el("td",{},f.sublocation||f.description.slice(0,60)),el("td",{},f.is_target?"yes":"no"),el("td",{},f.organ),el("td",{},f.laterality),el("td",{class:"num nowrap"},f.size_mm.join(" × "))));
+    tb.append(body);parts.push(el("h3",{text:"What the report says"}),tb)}
+  const dl=el("div",{class:"downloads"});
+  if((job.files||[]).includes("RTSTRUCT_DAMU_DRAFT.dcm")){const b=el("button",{},"Download RTSTRUCT");b.onclick=()=>download(base+"RTSTRUCT_DAMU_DRAFT.dcm","RTSTRUCT_DAMU_DRAFT.dcm");dl.append(b)}
+  const q=el("button",{class:"ghost"},"Download QA report");q.onclick=()=>download(base+"qa_report.json","qa_report.json");dl.append(q);
+  parts.push(el("h3",{text:"Take it to the planning system"}),el("p",{class:"muted",text:"Import the RTSTRUCT together with the planning CT. The structure is named DRAFT_GTV1 and marked unapproved."}),dl);
+  box.replaceChildren(...parts);
+}
+loadInfo().then(()=>{if(!info.auth_required||key())refreshJobs()}).catch(e=>showErr("Cannot reach the server: "+e.message));
+$("#apiKey").addEventListener("change",refreshJobs);
+</script>
+</body>
+</html>
