@@ -151,7 +151,7 @@ def prepare_case(p: RiderPatient, out: str | Path) -> dict:
     sitk.WriteImage(test.mask_image(test_gtv), str(gt / "gtv_diag.nii.gz"), useCompression=True)
     sitk.WriteImage(retest.mask_image(retest_gtv), str(gt / "gtv_planning.nii.gz"), useCompression=True)
     vox = float(np.prod(retest.spacing)) / 1000
-    info = {"patient_id": p.patient_id, "diag_ct": str(p.test_ct), "planning_ct": str(p.retest_ct),
+    info = {"patient_id": p.patient_id, "diag_ct": str(p.test_ct.resolve()), "planning_ct": str(p.retest_ct.resolve()),
             "roi_test": test_name, "roi_retest": retest_name, "report_facts": facts,
             "gtv_volume_cc_planning": round(float(retest_gtv.sum()) * vox, 2),
             "diag_shape": list(test.array.shape), "planning_shape": list(retest.array.shape),
