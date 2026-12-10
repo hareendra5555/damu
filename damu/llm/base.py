@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import random
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -116,6 +117,36 @@ def inline_json_schema(model_cls) -> dict:
     return resolve(schema)
 
 
+_UNSUPPORTED_CONSTRAINTS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+                            "minLength", "maxLength", "maxItems")
+
+
+def strict_json_schema(model_cls) -> dict:
+    """Schema for Claude structured outputs (output_config json_schema).
+
+    That grammar needs `additionalProperties: false` on every object and rejects numeric/string-length
+    constraints and minItems > 1. Those constraints are moved into the field description so the model still
+    sees them, and they remain enforced because every response is validated with pydantic afterwards.
+    """
+
+    def fix(node):
+        if isinstance(node, list):
+            return [fix(v) for v in node]
+        if not isinstance(node, dict):
+            return node
+        out = {k: fix(v) for k, v in node.items()}
+        moved = [f"{k}={out.pop(k)}" for k in _UNSUPPORTED_CONSTRAINTS if k in out]
+        if out.get("minItems", 0) > 1:
+            moved.append(f"minItems={out.pop('minItems')}")
+        if moved:
+            out["description"] = (out.get("description", "") + f" (constraints: {', '.join(moved)})").strip()
+        if out.get("type") == "object":
+            out["additionalProperties"] = False
+        return out
+
+    return fix(inline_json_schema(model_cls))
+
+
 _TRANSIENT_NAMES = ("timeout", "connection", "overloaded", "unavailable", "ratelimit", "deadline", "temporar")
 
 
@@ -142,19 +173,26 @@ def is_retryable(e: BaseException) -> bool:
     return any(t in name for t in _TRANSIENT_NAMES) or isinstance(e, (TimeoutError, ConnectionError))
 
 
+_RETRY_DELAY = re.compile(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s")
+
+
 def _retry_after(e: BaseException) -> float | None:
+    """Server-requested wait: HTTP Retry-After header, or Google's RetryInfo.retryDelay in the error body."""
     headers = getattr(getattr(e, "response", None), "headers", None) or {}
     value = headers.get("retry-after")
-    if value is None:
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):  # HTTP-date form or garbage -> use our own backoff
-        return None
+    if value is not None:
+        try:
+            return float(value)
+        except (TypeError, ValueError):  # HTTP-date form or garbage -> fall through
+            pass
+    m = _RETRY_DELAY.search(str(e))
+    return float(m.group(1)) if m else None
 
 
 def with_retries(fn, *, attempts: int = 3, base_delay: float = 1.5, what: str = "model call",
-                 budget: CallBudget | None = None, max_delay: float = 30.0):
+                 budget: CallBudget | None = None, max_delay: float = 30.0, max_wait: float = 300.0):
+    """Retry transient failures. A server that asks us to wait longer than `max_wait` seconds (e.g. a daily
+    quota that resets in hours) is treated as permanent: retrying would only burn calls and time."""
     last: Exception | None = None
     for i in range(attempts):
         if budget is not None:
@@ -165,7 +203,11 @@ def with_retries(fn, *, attempts: int = 3, base_delay: float = 1.5, what: str = 
             if not is_retryable(e):
                 raise LLMFatalError(f"{what} failed permanently: {type(e).__name__}: {e}") from e
             last = e
+            asked = _retry_after(e)
+            if asked is not None and asked > max_wait:
+                raise LLMFatalError(f"{what} refused: quota exhausted, server asks to retry in "
+                                    f"{asked / 3600:.1f} h: {type(e).__name__}") from e
             if i < attempts - 1:
-                delay = _retry_after(e) or base_delay * (2 ** i)
+                delay = asked or base_delay * (2 ** i)
                 time.sleep(min(max_delay, delay) * (0.75 + 0.5 * random.random()))
     raise LLMError(f"{what} failed after {attempts} attempts: {type(last).__name__}: {last}") from last

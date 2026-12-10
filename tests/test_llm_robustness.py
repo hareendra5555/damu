@@ -131,3 +131,37 @@ def test_budget_exhaustion_stops_job_safely(phantoms, tmp_path):
     assert qa["targets"][0]["status"] == "NOT_CONTOURED"
     assert "budget" in qa["targets"][0]["blocking_issues"][0]
     assert b.used == 12
+
+
+def test_long_quota_wait_fails_fast_without_retrying():
+    class Quota(Exception):
+        code = 429
+
+    calls = []
+
+    def fn():
+        calls.append(1)
+        raise Quota("429 RESOURCE_EXHAUSTED ... 'RetryInfo', 'retryDelay': '50786s'")
+
+    with pytest.raises(LLMFatalError, match="quota exhausted"):
+        with_retries(fn, attempts=6)
+    assert len(calls) == 1  # a quota that resets in hours is not retried
+
+
+def test_short_server_retry_delay_is_honoured(monkeypatch):
+    import damu.llm.base as base
+
+    class Busy(Exception):
+        code = 429
+
+    waits, calls = [], []
+    monkeypatch.setattr(base.time, "sleep", waits.append)
+
+    def fn():
+        calls.append(1)
+        if len(calls) < 2:
+            raise Busy("rate limit, 'retryDelay': '12s'")
+        return "ok"
+
+    assert with_retries(fn, attempts=3) == "ok"
+    assert len(waits) == 1 and 9 <= waits[0] <= 15  # 12 s +- jitter, not the default 1.5 s backoff

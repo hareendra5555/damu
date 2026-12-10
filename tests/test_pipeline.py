@@ -49,11 +49,10 @@ def test_live_adapters_with_fake_clients(phantoms, truth, tmp_path):
     assert qa["status"] == "DRAFT_READY_FOR_PHYSICIAN_REVIEW"
     ev = evaluate_rtstruct(qa["rtstruct"], ph / "planning_ct", ph / "ground_truth/gtv_planning.nii.gz")
     assert ev["dice"] > 0.93
-    tasks = {c["tools"][0]["name"] for c in fa.calls}
-    assert tasks == {"record_report_findings", "select_candidate", "record_review"}
+    lines = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    assert {r["task"] for r in lines if r["provider"] == "claude"} == {"report_parse", "adjudicate", "final_review"}
     assert any(c["messages"][0]["content"][0]["type"] == "image" for c in fa.calls)  # Claude saw the overlay
     assert len(fg.calls) >= 10
-    lines = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
     assert {rec["provider"] for rec in lines} == {"claude", "gemini"}
     assert all("DAMU-0001" not in json.dumps(rec) for rec in lines)  # no MRN leaves via prompts
 
