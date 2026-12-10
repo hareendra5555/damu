@@ -48,6 +48,10 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--reference", required=True, help="reference mask (NIfTI/MHA) in planning CT space")
     e.add_argument("--roi", default=None)
 
+    rp = sub.add_parser("rider-prepare", help="turn downloaded RIDER Lung CT test/retest data into Damu cases")
+    rp.add_argument("--raw", required=True, help="folder the RIDER data was downloaded into")
+    rp.add_argument("--out", required=True)
+
     sv = sub.add_parser("serve", help="run the HTTP API + web UI")
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8000)
@@ -91,6 +95,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"RTSTRUCT: {qa['rtstruct']}")
         print(f"report:   {a.out}/summary.md")
         return 0 if qa.get("rtstruct") else 1
+    if a.cmd == "rider-prepare":
+        from damu.datasets.rider import prepare_all
+
+        for info in prepare_all(a.raw, a.out):
+            print(json.dumps({k: info[k] for k in ("patient_id", "report_facts", "gtv_volume_cc_planning")}))
+        return 0
     if a.cmd == "serve":
         import uvicorn
 

@@ -149,7 +149,9 @@ class RuleBasedReasoner:
                                   concerns=["weak evidence"])
         if len(ok) > 1 and ok[1].score > best.score - 0.05:
             d = np.linalg.norm(np.subtract(ok[1].center_mm, best.center_mm))
-            if d > 15:
+            # closer than ~the reported lesion size = two pieces of the same lesion, not two rivals
+            same_lesion = d <= max(15.0, 0.6 * max(finding.size_mm)) if finding.size_mm else d <= 15
+            if not same_lesion:
                 return FusionDecision(finding_id=finding.finding_id, selected_candidate_id=None, confidence=0.6,
                                       rationale=f"{best.candidate_id} and {ok[1].candidate_id} are equally plausible.",
                                       concerns=["ambiguous candidates"])
@@ -195,21 +197,35 @@ class ClassicalLocalizer:
         sm = cv2.GaussianBlur(small.astype(np.float32), (0, 0), 1.0)
         bg = cv2.medianBlur(small, 61).astype(np.float32)
         diff = sm - bg
+        hull_info = self._lung_hull(small) if ctx.window_name.startswith("lung") else None
+        body_mid = self._body_midline(small)
         want = -1 if ctx.finding.attenuation in ("hypodense", "cystic", "fat", "ground_glass") else 1
         rep = max(ctx.finding.size_mm) if ctx.finding.size_mm else None
         boxes: list[SliceBox] = []
-        for polarity in (1, -1):
+        passes = [(1, False), (-1, False)] + ([(1, True)] if hull_info is not None else [])
+        for polarity, hull_pass in passes:
             raw = (polarity * diff > self.T).astype(np.uint8)
+            if hull_pass and hull_info is not None:
+                # second look: tissue inside each lung's outline (incl. bites at its edge), which separates a
+                # tumour touching the chest wall from the chest wall itself
+                lung_inside, lung_px = hull_info
+                raw = ((sm > 150) & lung_inside & ~lung_px).astype(np.uint8)
             cand = cv2.morphologyEx(raw, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
             n, lab, st, _ = cv2.connectedComponentsWithStats(cand, connectivity=8)
             for i in range(1, n):
                 x, y, bw, bh, area = st[i]
                 eqd = 2 * np.sqrt(area / np.pi)
-                if eqd < 3 or eqd > 90 or x == 0 or y == 0 or x + bw >= w1 or y + bh >= h1:
+                # with a reported size, ignore blobs far smaller than the described lesion (vessels, airway
+                # walls), as a radiologist looking for a 5 cm mass would; a slice through the tip of the
+                # lesion is still at least ~30% of its size
+                min_d = max(3.0, 0.3 * rep) if rep else 3.0
+                if eqd < min_d or eqd > 90 or x == 0 or y == 0 or x + bw >= w1 or y + bh >= h1:
                     continue
                 compact = area / (np.pi / 4 * max(bw, bh) ** 2)
-                if compact < 0.45:
+                if compact < (0.3 if hull_pass else 0.45):  # tumours at the chest wall can be spiculated
                     continue
+                if hull_pass and body_mid is not None and abs(x + bw / 2 - body_mid[0]) < 0.35 * body_mid[1]:
+                    continue  # the second look is for the outer chest wall; centrally sit the heart and hilum
                 comp = (lab == i).astype(np.uint8)
                 ring = cv2.dilate(comp, np.ones((9, 9), np.uint8)) - cv2.dilate(comp, np.ones((3, 3), np.uint8))
                 inside = float(sm[comp > 0].mean())
@@ -236,6 +252,35 @@ class ClassicalLocalizer:
                     label=f"{kind} focal lesion, image-{'left' if side == 'right' else 'right' if side == 'left' else 'centre'}",
                     matches_description=bool(match), confidence=round(conf, 3)))
         return SliceDetections(boxes=boxes)
+
+    @staticmethod
+    def _body_midline(small: np.ndarray) -> tuple[float, float] | None:
+        """(midline column, half body width) of the patient on a 1 mm image; None if no body is found."""
+        body = (small > 25).astype(np.uint8)  # anything denser than air outside the patient
+        n, lab, st, cent = cv2.connectedComponentsWithStats(body, connectivity=8)
+        if n < 2:
+            return None
+        i = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+        return float(cent[i][0]), float(st[i, cv2.CC_STAT_WIDTH]) / 2
+
+    @staticmethod
+    def _lung_hull(small: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """(each lung's convex hull, lung pixels) on a lung-window image (1 mm pixels). Stateless: slices are
+        processed concurrently by several threads."""
+        lung = (small < 150).astype(np.uint8)  # below about -460 HU in the lung window
+        n, lab, st, _ = cv2.connectedComponentsWithStats(lung, connectivity=8)
+        h, w = small.shape
+        hull = np.zeros_like(lung)
+        keep = np.zeros_like(lung)
+        for i in range(1, n):
+            x, y, bw, bh, area = st[i]
+            if area < 400 or x == 0 or y == 0 or x + bw >= w or y + bh >= h:  # tiny, or air outside the body
+                continue
+            comp = (lab == i).astype(np.uint8)
+            keep |= comp
+            cnts, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            cv2.fillPoly(hull, [cv2.convexHull(max(cnts, key=cv2.contourArea))], 1)
+        return hull.astype(bool), keep.astype(bool)
 
     def review_overlay(self, png: bytes, finding: Finding, metrics: dict) -> QAReview:
         return QAReview(acceptable=None, issues=["visual review not performed (offline mode)"], confidence=0.0,

@@ -152,7 +152,7 @@ Registration target error: < 0.05 mm. HD95 of 1.25 mm is one planning-CT pixel. 
 `damu evaluate` in offline mode; the same pipeline runs through the live Claude/Gemini adapters in the test
 suite via fake SDK clients.
 
-The test suite (63 tests, 92% line coverage; `make check`) covers: report parsing and PHI redaction; DICOM
+The test suite (63 tests; `make check`) covers: report parsing and PHI redaction; DICOM
 ingestion (multi-series folders, scouts, multi-frame, RLE-compressed, non-axial, flipped/prone storage);
 malicious zips; registration accuracy; segmentation; RTSTRUCT round trip **cross-checked with rt-utils**;
 both full pipelines against ground truth; the live Claude/Gemini code paths through fake SDK clients;
@@ -160,6 +160,48 @@ model-failure handling (auth errors fail fast, 429/5xx retried, outages and exha
 abstention); the safety behaviours (abstention, guard overriding a reckless adjudicator, benign-only report,
 patient-ID mismatch); and the service (auth, limits, job state machine, real worker processes killed on
 timeout and cancel, full demo run through the API).
+
+### Real patients: RIDER Lung CT (public, CC BY 3.0)
+
+Damu was also run on **real lung-cancer CT scans** from the public RIDER Lung CT collection (The Cancer
+Imaging Archive, via NCI Imaging Data Commons). Each patient was scanned twice, minutes apart (off and back on
+the table), and **a radiation oncologist hand-drew the tumour (GTV) on both scans**.
+
+| Role in Damu | RIDER data |
+|---|---|
+| Radiologist's CT | first ("test") scan |
+| Planning CT | second ("retest") scan |
+| Report | **constructed**: the dataset has no reports, so one is written from the oncologist's outline on the *first* scan only (side, lung zone, size, image number), the way a radiologist describes a measured lesion |
+| Answer key | the oncologist's **manual** outline on the second scan (never seen by the pipeline) |
+
+```bash
+bash scripts/rider/get_data.sh                 # 3 patients, ~715 MB, into scripts/rider/raw (needs S3 access)
+damu rider-prepare --raw scripts/rider/raw --out data/rider
+python scripts/rider/evaluate_rider.py data/rider out/rider
+```
+
+| Patient | Tumour | Damu vs oncologist (Dice) | 95% boundary | Oncologist vs themselves* |
+|---|---|---|---|---|
+| RIDER-1825099523 | 4.9 cm, left upper lobe | **0.91** | 3.4 mm | 0.92 |
+| RIDER-2357766186 | 5.7 cm spiculated, right upper lobe, touches chest wall | **0.75** | 7.6 mm | 0.86 |
+| RIDER-1129164940 | 6.9 cm, right upper lobe, forms the lung's back edge | **0.66** | 17.0 mm | 0.86 |
+| Mean | | **0.77** | | 0.88 |
+
+*The oncologist's own first-scan outline carried onto the second scan with the same alignment: how far a doctor's
+outline of the same tumour moves between two scans. Each case ran in about 70 s (offline stand-ins for Claude
+and Gemini).
+
+Real scans exposed problems the synthetic patients could not, each fixed at its root and covered by tests:
+memory (each CT now held once, ~2x less), alignment (low-resolution multi-start search for the table shift:
+378 s and failing, down to about 20 s), **breathing** (a tumour-centred match after the whole-body alignment
+found patient 2's tumour 12 mm higher on the second scan, lifting the doctor-vs-doctor yardstick from 0.41 to
+0.92), outlines leaking into the chest wall (lung-hull limit), a thread-safety bug, and the converter
+accidentally grading against the dataset's *automatic* outline instead of the oncologist's.
+
+**Caveats.** Three patients, and the fixes were developed while looking at them: these numbers are not a
+validation. `scripts/rider/get_more_data.sh` fetches 5 further patients for a held-out test. The weakest part
+on real CT is the offline stand-in for Gemini (a classical detector); the remaining errors on patients 1 and 3
+are at tumours pressed against the chest wall, where the boundary engine (section 9.2) is the next upgrade.
 
 ## 7. Safety design
 

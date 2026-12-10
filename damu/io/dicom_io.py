@@ -231,6 +231,7 @@ def load_ct_series(path: str | Path, series_uid: str | None = None) -> CTSeries:
         vol[k] = pix.astype(np.float32) * slope + inter
 
     img = sitk.GetImageFromArray(vol)
+    del vol  # keep ONE copy of the volume: the array below is a read-only view of the image's own buffer
     img.SetSpacing((ps[1], ps[0], dz))
     img.SetOrigin(tuple(pos[0]))
     img.SetDirection(tuple(np.stack([row_dir, col_dir, normal], axis=1).ravel()))
@@ -244,5 +245,5 @@ def load_ct_series(path: str | Path, series_uid: str | None = None) -> CTSeries:
     header = pydicom.dcmread(Path(str(dss[0].filename)), stop_before_pixels=True)
     if "FrameOfReferenceUID" not in header:
         raise DicomError("CT series lacks FrameOfReferenceUID")
-    return CTSeries(image=img, array=vol, slices=slices, header=header, source_dir=path, iop=tuple(iop),
+    return CTSeries(image=img, array=sitk.GetArrayViewFromImage(img), slices=slices, header=header, source_dir=path, iop=tuple(iop),
                     notes=notes)

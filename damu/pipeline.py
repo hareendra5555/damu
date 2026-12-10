@@ -15,8 +15,8 @@ import SimpleITK as sitk
 from damu import __version__
 from damu.config import Settings
 from damu.fusion.localize import SearchConfig, search
-from damu.imaging.anatomy import Anatomy, compute_anatomy, laterality_at
-from damu.imaging.registration import register, transfer_mask
+from damu.imaging.anatomy import Anatomy, compute_anatomy, laterality_at, lung_hull
+from damu.imaging.registration import refine_locally, register, transfer_mask
 from damu.imaging.render import overlay_montage, window_for
 from damu.imaging.segmentation import mask_extent_mm, max_axial_diameter_mm, refine_on_planning, segment_lesion
 from damu.io.dicom_io import CTSeries, DicomError, load_ct_series
@@ -268,7 +268,9 @@ def _process_target(i: int, f: Finding, diag: CTSeries, plan: CTSeries, anat_d: 
         entry["notes"].append(f"adjudicator chose {chosen.candidate_id} over heuristic top {shortlist[0].candidate_id}")
 
     # 3. deterministic delineation on the diagnostic CT
-    seg = segment_lesion(diag, chosen.center_mm, chosen.extent_mm, reported_size_mm=f.size_mm or None)
+    allowed = lung_hull(anat_d) if f.organ == "lung" and anat_d.lungs.any() else None  # keep out of chest wall
+    seg = segment_lesion(diag, chosen.center_mm, chosen.extent_mm, reported_size_mm=f.size_mm or None,
+                         allowed=allowed)
     entry["diag_segmentation"] = {"stats": seg.stats, "warnings": seg.warnings}
     if not seg.ok:
         entry["status"] = "NOT_CONTOURED"
@@ -282,6 +284,15 @@ def _process_target(i: int, f: Finding, diag: CTSeries, plan: CTSeries, anat_d: 
         entry["status"] = "NOT_CONTOURED"
         entry["blocking_issues"].append("contour falls outside the planning CT after registration")
         return entry
+    # tumour-centred match: breathing can move the tumour relative to the bones between the two scans
+    local = refine_locally(plan, diag, reg, prior)
+    entry["tumour_match"] = {"used": local.used, "shift_mm": local.shift_mm, "score_before": round(local.ncc_before, 3),
+                             "score_after": round(local.ncc_after, 3), "reason": local.reason}
+    if local.used:
+        prior = transfer_mask(seg.mask, diag, plan, local.result)
+        entry["notes"].append(f"tumour re-located on the planning CT by a tumour-centred match (shift "
+                              f"{local.shift_mm} mm, likely breathing); correlation {local.ncc_before:.2f} -> "
+                              f"{local.ncc_after:.2f}")
     ref = refine_on_planning(plan, prior, min_cnr=cfg.min_cnr)
     final = ref.mask if ref.ok else prior
     entry["planning_refinement"] = {"used": bool(ref.ok), "stats": ref.stats, "warnings": ref.warnings}

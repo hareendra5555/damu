@@ -1,0 +1,13 @@
+"""Download 3 RIDER Lung CT patients (test + retest CT and the radiation oncologist's GTV outlines).
+Source: The Cancer Imaging Archive via NCI Imaging Data Commons. License CC BY 3.0.
+Citation: Wee L, Aerts H, Kalendralis P, Dekker A (2020). RIDER Lung CT Segmentation Labels. doi:10.7937/tcia.2020.jit9grk8
+"""
+from pathlib import Path
+
+from idc_index import IDCClient
+
+SERIES = ['1.2.246.352.71.2.494841863751.4253278.20190214221526', '1.2.246.352.71.2.494841863751.4253279.20190214221610', '1.3.6.1.4.1.9328.50.1.48441840081578419409180519840073808100', '1.3.6.1.4.1.9328.50.1.83304264089411327530730818890072724533', '1.2.246.352.71.2.494841863751.4253238.20190214214759', '1.2.246.352.71.2.494841863751.4253239.20190214214840', '1.3.6.1.4.1.9328.50.1.160525591228102999616019562758104412505', '1.3.6.1.4.1.9328.50.1.245630263591502535745452645381329674063', '1.2.246.352.71.2.494841863751.4253259.20190214215610', '1.2.246.352.71.2.494841863751.4253260.20190214215643', '1.3.6.1.4.1.9328.50.1.151205757722151678647268859397211234394', '1.3.6.1.4.1.9328.50.1.277306877703927900763621250092700839081']
+out = Path(__file__).resolve().parent / "raw"
+IDCClient().download_from_selection(seriesInstanceUID=SERIES, downloadDir=str(out), show_progress_bar=True)
+n = sum(1 for p in out.rglob("*.dcm"))
+print(f"\nDone: {n} DICOM files in {out}")

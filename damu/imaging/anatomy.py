@@ -64,3 +64,22 @@ def laterality_at(ct: CTSeries, anat: Anatomy, point_mm, tolerance_mm: float = 8
         return "unknown"
     off = float(point_mm[0]) - mid
     return "left" if off > tolerance_mm else ("right" if off < -tolerance_mm else "midline")
+
+
+def lung_hull(anat: Anatomy, min_area_px: int = 200) -> np.ndarray:
+    """Per-slice convex hull of each lung: the lung plus any bite at its edge (a tumour bulging against the
+    chest wall), but not the chest wall itself. Used to stop lung-tumour outlines leaking into the chest wall."""
+    import cv2
+
+    hull = np.zeros_like(anat.lungs)
+    for k in np.nonzero(anat.lungs.any(axis=(1, 2)))[0]:
+        sl = np.ascontiguousarray(anat.lungs[k].astype(np.uint8))
+        n, lab, st, _ = cv2.connectedComponentsWithStats(sl, connectivity=8)
+        out = np.zeros_like(sl)
+        for i in range(1, n):
+            if st[i, cv2.CC_STAT_AREA] < min_area_px:
+                continue
+            cnts, _ = cv2.findContours((lab == i).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            cv2.fillPoly(out, [cv2.convexHull(max(cnts, key=cv2.contourArea))], 1)
+        hull[k] = out.astype(bool)
+    return hull

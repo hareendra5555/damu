@@ -52,8 +52,10 @@ Hard rules:
 infradiaphragmatic with soft-tissue surroundings. core_hu > 300 suggests bone/calcification.
 - Size: compare extent_mm with the reported size; a factor-of-two discrepancy is a serious concern.
 - If an image reference exists, referenced_slice_distance_mm should be small.
-- Abstain (null) when no candidate is consistent with the report, or two candidates are equally plausible. \
-An abstention routes the case to a human; a wrong selection could cause a geographic miss. Prefer abstaining.
+- Abstain (null) when no candidate is consistent with the report, or two SEPARATE lesions are equally \
+plausible. Candidates whose centres are closer than about the reported lesion size are usually pieces of the \
+same lesion: pick the best-supported one rather than abstaining. An abstention routes the case to a human; a \
+wrong selection could cause a geographic miss. Prefer abstaining when genuinely unsure.
 Return the result only through the provided tool."""
 
 ADJUDICATE_USER = """Report finding:
