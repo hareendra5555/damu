@@ -56,7 +56,10 @@ flowchart LR
 ## 2. Quick start
 
 ```bash
+git clone https://github.com/hareendra5555/damu.git && cd damu
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[live,service,dev]"     # Python >= 3.10;  or: make install
+pytest -q                                # optional: 63 tests, no keys or network needed
 
 # web app + API on http://localhost:8000  (synthetic demo patients + your own uploads)
 DAMU_API_KEYS=$(python -c "import secrets;print(secrets.token_urlsafe(24))") damu serve --port 8000
@@ -72,6 +75,12 @@ damu evaluate --rtstruct out/lung/RTSTRUCT_DAMU_DRAFT.dcm --planning-ct data/lun
 Models: set `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` to use Claude and Gemini. Without them (or with
 `--mode offline`) deterministic stand-ins run, so everything works without keys. All settings are
 environment variables; see [`.env.example`](.env.example).
+
+Low-cost setup: `DAMU_GEMINI_MODEL=gemini-4-hydrogen` (has a free tier on the Gemini API; free-tier
+prompts may be used by Google, so use it only with public, anonymised data such as RIDER) and
+`DAMU_CLAUDE_MODEL=claude-haiku-5-5`. `DAMU_MAX_MODEL_CALLS_PER_JOB` caps model calls per patient.
+
+To update a local copy later: `git pull && pip install -e ".[live,service,dev]"`.
 
 `qa_report.json` → `status`: `DRAFT_READY_FOR_PHYSICIAN_REVIEW`, `DRAFT_NEEDS_ATTENTION`,
 `NO_CONTOUR_PRODUCED`, `NO_TARGET_IN_REPORT`.
