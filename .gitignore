@@ -14,3 +14,4 @@ venv/
 .env
 .coverage
 htmlcov/
+tests/**/__pycache__/

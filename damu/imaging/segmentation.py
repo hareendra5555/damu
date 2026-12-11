@@ -171,3 +171,65 @@ def refine_on_planning(planning: CTSeries, prior: np.ndarray, *, margin_mm: floa
         res.warnings.append(f"planning-CT refinement disagrees with registered prior (Dice {dice:.2f}, "
                             f"volume ratio {ratio:.2f}); prior kept")
     return res
+
+
+def fuse_with_learned_core(ct: CTSeries, prior: np.ndarray, prob: np.ndarray, lo, hi, *, core_thr: float = 0.5,
+                           agree_mm: float = 4.0, rim_mm: float = 2.0, air_hu: float = -600.0,
+                           min_core_fraction: float = 0.05, weak_core_fraction: float = 0.25) -> SegmentationResult:
+    """Combine two independent delineations of the same lesion.
+
+    `prob` is a learned lesion probability on the crop [lo, hi) of `ct` (see damu.imaging.nodule_net); `prior` is
+    a full-size mask from the other source (intensity rules on this scan, or a contour registered from the other
+    scan). On real scans the learned core is very specific but conservative, while the prior is more complete
+    but leaks into vessels, collapsed lung and chest wall. So:
+
+      1. core  = learned probability >= core_thr, components touching the prior (same lesion, not a second one)
+      2. agree = prior voxels within agree_mm of the core (the prior is trusted only close to the core)
+      3. rim   = non-air voxels within rim_mm of the core (partial-volume edge a clinician includes)
+
+    Returns ok=False (and the prior unchanged) when the learned model does not see the lesion the prior marks
+    (core < min_core_fraction of the prior): the caller must treat that as a disagreement, not silently pick one.
+    When it sees only a small part (core < weak_core_fraction of the prior) the prior is also kept, with a
+    warning: trimming the prior down to a fragment would be worse than either method alone.
+    """
+    lo, hi = np.asarray(lo), np.asarray(hi)
+    sl = tuple(slice(int(a), int(b)) for a, b in zip(lo, hi, strict=True))
+    spacing_kji = np.array(ct.spacing[::-1])
+    vox_cc = float(np.prod(spacing_kji) / 1000.0)
+    p_crop = prior[sl]
+    stats: dict = {"prior_cc": round(float(prior.sum() * vox_cc), 2)}
+    if not p_crop.any():
+        return SegmentationResult(prior, False, stats, ["prior lies outside the learned model's crop"])
+    near_prior = ndimage.binary_dilation(p_crop, structure=_ball(agree_mm / spacing_kji))
+    lab, n = ndimage.label(prob >= core_thr)
+    keep = np.unique(lab[near_prior & (lab > 0)])
+    core = np.isin(lab, keep) if len(keep) else np.zeros_like(p_crop)
+    stats["learned_core_cc"] = round(float(core.sum() * vox_cc), 2)
+    if core.sum() < max(min_core_fraction * p_crop.sum(), 3):
+        return SegmentationResult(prior, False, stats, ["learned lesion model found no lesion where the other "
+                                                        "method drew one"])
+    if core.sum() < weak_core_fraction * p_crop.sum():
+        stats["weak_support"] = True
+        return SegmentationResult(prior, False, stats, ["learned lesion model outlines only a small part of this "
+                                                        "lesion; the other method's contour is kept unchanged - "
+                                                        "check the edges"])
+    dist = ndimage.distance_transform_edt(~core, sampling=spacing_kji)
+    hu = ct.array[sl]
+    fused = core | (p_crop & (dist <= agree_mm)) | ((hu > air_hu) & (dist <= rim_mm))
+    lab2, _ = ndimage.label(fused)
+    fused = np.isin(lab2, np.unique(lab2[core]))
+    fused = ndimage.binary_closing(fused, structure=_ball(np.maximum(1.5 / spacing_kji, 0.6)))
+    for k in range(fused.shape[0]):
+        fused[k] = ndimage.binary_fill_holes(fused[k])
+    inter = float((core & p_crop).sum())
+    stats.update({
+        "agreement_dice": round(2 * inter / max(1.0, float(core.sum() + p_crop.sum())), 3),
+        "prior_kept_fraction": round(float((p_crop & fused).sum() / max(1, p_crop.sum())), 3),
+        "fused_cc": round(float(fused.sum() * vox_cc), 2)})
+    full = np.zeros(ct.array.shape, bool)
+    full[sl] = fused
+    warnings = []
+    if stats["agreement_dice"] < 0.5:
+        warnings.append(f"the two delineation methods disagree on the lesion's extent (overlap "
+                        f"{stats['agreement_dice']:.2f}); check the edges")
+    return SegmentationResult(full, True, stats, warnings)

@@ -15,7 +15,7 @@ from damu.llm import prompts
 from damu.llm.base import NULL_AUDIT, AuditLog, CallBudget, LLMError, sha256, strict_json_schema, with_retries
 from damu.llm.schemas import Candidate, Finding, FusionDecision, QAReview, ReportParse
 
-DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
+DEFAULT_CLAUDE_MODEL = "claude-fable-5-2"
 
 
 class ClaudeReasoner:

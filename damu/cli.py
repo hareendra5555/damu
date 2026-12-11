@@ -38,6 +38,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--gemini-model", default=None)
     r.add_argument("--send-pdf", action="store_true", help="send the raw PDF to Claude (contains PHI; BAA required)")
     r.add_argument("--deformable", action="store_true", help="add B-spline deformable registration")
+    r.add_argument("--lesion-model", choices=["auto", "off", "required"], default=None,
+                   help="free local 3D lung-lesion network (pip install 'damu[local]'): second finder and second "
+                        "delineation. auto = use it when installed")
     r.add_argument("--coarse-slices", type=int, default=None)
     r.add_argument("--no-visual-review", action="store_true")
     r.add_argument("--allow-patient-mismatch", action="store_true")
@@ -80,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
             overrides["send_pdf"] = True
         if a.deformable:
             overrides["deformable"] = True
+        if a.lesion_model:
+            overrides["lesion_model"] = a.lesion_model
         cfg = PipelineConfig.from_settings(get_settings(), **overrides)
         if a.coarse_slices is not None:
             cfg.search = SearchConfig(coarse_slices=a.coarse_slices, workers=cfg.search.workers)

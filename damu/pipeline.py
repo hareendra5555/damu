@@ -14,11 +14,19 @@ import SimpleITK as sitk
 
 from damu import __version__
 from damu.config import Settings
+from damu.fusion import learned_finder
 from damu.fusion.localize import SearchConfig, search
+from damu.imaging import nodule_net
 from damu.imaging.anatomy import Anatomy, compute_anatomy, laterality_at, lung_hull
 from damu.imaging.registration import refine_locally, register, transfer_mask
 from damu.imaging.render import overlay_montage, window_for
-from damu.imaging.segmentation import mask_extent_mm, max_axial_diameter_mm, refine_on_planning, segment_lesion
+from damu.imaging.segmentation import (
+    fuse_with_learned_core,
+    mask_extent_mm,
+    max_axial_diameter_mm,
+    refine_on_planning,
+    segment_lesion,
+)
 from damu.io.dicom_io import CTSeries, DicomError, load_ct_series
 from damu.io.report import load_report
 from damu.io.rtstruct import RoiSpec, write_rtstruct
@@ -34,7 +42,7 @@ class PipelineError(RuntimeError):
     pass
 
 
-QA_SCHEMA_VERSION = "1.1"
+QA_SCHEMA_VERSION = "1.2"
 ProgressFn = Callable[[str], None]
 
 
@@ -45,6 +53,7 @@ class PipelineConfig:
     gemini_model: str | None = None
     send_pdf: bool = False  # send the raw PDF (contains PHI) to Claude instead of redacted text
     deformable: bool = False
+    lesion_model: str = "auto"  # auto | off | required: free local lung-lesion network (damu[local])
     min_cnr: float = 3.0
     allow_patient_mismatch: bool = False
     visual_review: bool = True
@@ -52,12 +61,13 @@ class PipelineConfig:
     llm_max_attempts: int = 3
     max_model_calls: int | None = 200
     max_localizer_failure_rate: float = 0.25
+    min_replan_dice: float = 0.6  # planning re-delineation must overlap the carried contour at least this much
     search: SearchConfig = field(default_factory=SearchConfig)
 
     @classmethod
     def from_settings(cls, s: Settings, **overrides) -> PipelineConfig:
         cfg = cls(mode=s.mode, claude_model=s.claude_model, gemini_model=s.gemini_model, send_pdf=s.send_pdf,
-                  deformable=s.deformable, min_cnr=s.min_cnr, llm_timeout_s=s.llm_timeout_s,
+                  deformable=s.deformable, lesion_model=s.lesion_model, min_cnr=s.min_cnr, llm_timeout_s=s.llm_timeout_s,
                   llm_max_attempts=s.llm_max_attempts, max_model_calls=s.max_model_calls_per_job,
                   search=SearchConfig(coarse_slices=s.coarse_slices, workers=s.localizer_workers))
         for k, v in overrides.items():
@@ -120,6 +130,9 @@ def run_pipeline(diag_dir, report_path, planning_dir, out_dir, cfg: PipelineConf
     """Run the full workflow. Raises PipelineError for input/infrastructure failures that prevent any
     result; per-target problems are reported in the returned QA dict instead."""
     cfg = cfg or PipelineConfig()
+    if cfg.lesion_model == "required" and not nodule_net.available():
+        raise PipelineError("lesion_model=required but the local lesion model is not installed "
+                            "(pip install 'damu[local]')")
     say: ProgressFn = progress or (lambda stage: None)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -169,6 +182,8 @@ def run_pipeline(diag_dir, report_path, planning_dir, out_dir, cfg: PipelineConf
                    "diag_series_uid": diag.series_uid, "planning_series_uid": plan.series_uid,
                    "planning_frame_of_reference": plan.frame_of_reference_uid,
                    "series_selection_notes": {"diagnostic": diag.notes, "planning": plan.notes}},
+        "lesion_model": ("lung nodule network (local)" if cfg.lesion_model != "off" and nodule_net.available()
+                         else "not used"),
         "report": parsed.model_dump(), "targets": [], "warnings": global_warnings, "timings_s": timings,
         "disclaimer": "DRAFT contours for physician review only. Not approved for clinical use.",
     }
@@ -177,6 +192,8 @@ def run_pipeline(diag_dir, report_path, planning_dir, out_dir, cfg: PipelineConf
         _finish(out, qa)
         return qa
 
+    if cfg.lesion_model != "off" and any(f.organ == "lung" for f in targets):
+        nodule_net.warm_up()  # load the local lesion network before the heavy imaging steps fill memory
     say("segmenting anatomy")
     anat_d = compute_anatomy(diag)
     anat_p = compute_anatomy(plan)
@@ -216,6 +233,27 @@ def run_pipeline(diag_dir, report_path, planning_dir, out_dir, cfg: PipelineConf
     return qa
 
 
+def _learned_fusion(ct: CTSeries, mask: np.ndarray, f: Finding, cfg: PipelineConfig) -> tuple[np.ndarray, dict]:
+    """Cross-check `mask` against the free local lung-lesion network and fuse the two (see
+    segmentation.fuse_with_learned_core). Returns (mask to use, info). info["used"] says whether the fused mask
+    replaced the input; info["no_lesion"] is True when the network saw no lesion there."""
+    info: dict = {"used": False}
+    if cfg.lesion_model == "off" or f.organ != "lung" or not nodule_net.available():
+        info["reason"] = "not applicable" if f.organ != "lung" else "local lesion model not enabled/installed"
+        return mask, info
+    k, r, c = np.nonzero(mask)
+    try:
+        cp = nodule_net.lesion_probability(ct, (k.mean(), r.mean(), c.mean()), mask_extent_mm(mask, ct) / 2)
+    except Exception as e:  # optional component: never take the case down, but say so
+        log.warning("local lesion model failed: %s", e)
+        info["reason"] = f"local lesion model failed: {type(e).__name__}: {e}"
+        return mask, info
+    res = fuse_with_learned_core(ct, mask, cp.prob, cp.lo, cp.hi)
+    info.update({"used": bool(res.ok), "stats": res.stats, "warnings": res.warnings,
+                 "no_lesion": (not res.ok) and "learned_core_cc" in res.stats and not res.stats.get("weak_support")})
+    return (res.mask if res.ok else mask), info
+
+
 def _process_target(i: int, f: Finding, diag: CTSeries, plan: CTSeries, anat_d: Anatomy, anat_p: Anatomy, reg,
                      reasoner: ReportReasoner, localizer: ImageLocalizer, cfg: PipelineConfig, out: Path) -> dict:
     entry: dict = {"finding": f.model_dump(), "roi_name": f"DRAFT_GTV{i}", "status": None, "blocking_issues": [],
@@ -234,6 +272,14 @@ def _process_target(i: int, f: Finding, diag: CTSeries, plan: CTSeries, anat_d: 
         entry["blocking_issues"].append(f"image model failed on {len(sr.errors)}/{sr.attempted} slices; "
                                         "evidence incomplete, not guessing")
         return entry
+    # 1b. the free local 3D network sweeps the reported lung as a second, independent finder
+    if cfg.lesion_model != "off" and f.organ == "lung" and nodule_net.available():
+        try:
+            net_cands, entry["learned_finder"] = learned_finder.find_candidates(diag, anat_d, f, sr.referenced_k)
+            sr.candidates = learned_finder.merge_candidates(sr.candidates, net_cands)
+        except Exception as e:  # optional component: report and carry on with the image model's candidates
+            log.warning("local lesion finder failed: %s", e)
+            entry["learned_finder"] = {"used": False, "reason": f"{type(e).__name__}: {e}"}
     entry["candidates"] = [c.model_dump() for c in sr.candidates[:8]]
     if not sr.candidates:
         entry["status"] = "NOT_CONTOURED"
@@ -276,10 +322,17 @@ def _process_target(i: int, f: Finding, diag: CTSeries, plan: CTSeries, anat_d: 
         entry["status"] = "NOT_CONTOURED"
         entry["blocking_issues"].append("delineation on diagnostic CT failed: " + "; ".join(seg.warnings))
         return entry
-    _save_mask(diag, seg.mask, out / "masks" / f"{entry['roi_name']}_diagnostic.nii.gz")
+    # 3b. independent second delineation (free local lesion network), fused with the first
+    diag_mask, learned_d = _learned_fusion(diag, seg.mask, f, cfg)
+    entry["diag_learned_model"] = learned_d
+    entry["notes"].extend(learned_d.get("warnings", []))
+    if learned_d.get("no_lesion"):
+        entry["blocking_issues"].append("the independent lesion model sees no tumour at the chosen location on the "
+                                        "diagnostic CT; the contour comes from intensity rules alone")
+    _save_mask(diag, diag_mask, out / "masks" / f"{entry['roi_name']}_diagnostic.nii.gz")
 
-    # 4. transfer to planning CT, refine where the planning CT shows the lesion well enough
-    prior = transfer_mask(seg.mask, diag, plan, reg)
+    # 4. carry the contour to the planning CT
+    prior = transfer_mask(diag_mask, diag, plan, reg)
     if not prior.any():
         entry["status"] = "NOT_CONTOURED"
         entry["blocking_issues"].append("contour falls outside the planning CT after registration")
@@ -289,14 +342,41 @@ def _process_target(i: int, f: Finding, diag: CTSeries, plan: CTSeries, anat_d: 
     entry["tumour_match"] = {"used": local.used, "shift_mm": local.shift_mm, "score_before": round(local.ncc_before, 3),
                              "score_after": round(local.ncc_after, 3), "reason": local.reason}
     if local.used:
-        prior = transfer_mask(seg.mask, diag, plan, local.result)
+        prior = transfer_mask(diag_mask, diag, plan, local.result)
         entry["notes"].append(f"tumour re-located on the planning CT by a tumour-centred match (shift "
                               f"{local.shift_mm} mm, likely breathing); correlation {local.ncc_before:.2f} -> "
                               f"{local.ncc_after:.2f}")
-    ref = refine_on_planning(plan, prior, min_cnr=cfg.min_cnr)
-    final = ref.mask if ref.ok else prior
-    entry["planning_refinement"] = {"used": bool(ref.ok), "stats": ref.stats, "warnings": ref.warnings}
-    entry["notes"].extend(ref.warnings)
+
+    # 4b. re-draw the edge on the planning CT itself (that is the scan the contour is used on). The carried
+    # contour says where the lesion is; the planning image says where its edge is today.
+    final, learned_p = _learned_fusion(plan, prior, f, cfg)
+    if learned_p["used"]:
+        inter = float((final & prior).sum())
+        d = 2 * inter / max(1.0, float(final.sum() + prior.sum()))
+        ratio = float(final.sum() / max(1, prior.sum()))
+        learned_p["dice_vs_carried"] = round(d, 3)
+        learned_p["volume_ratio_vs_carried"] = round(ratio, 3)
+        if d < cfg.min_replan_dice or not (0.6 <= ratio <= 1.6):
+            learned_p["used"] = False
+            final = prior
+            entry["notes"].append(f"planning-CT re-delineation disagrees with the carried contour (overlap {d:.2f}, "
+                                  f"volume ratio {ratio:.2f}); carried contour kept - check for breathing motion "
+                                  "or change between the scans")
+    elif learned_p.get("no_lesion"):
+        entry["blocking_issues"].append("the independent lesion model sees no tumour under the carried contour on "
+                                        "the planning CT; check the alignment of the two scans")
+    entry["planning_learned_model"] = learned_p
+    if learned_p["used"]:
+        entry["notes"].extend(learned_p.get("warnings", []))
+        ref_used = True
+        entry["planning_refinement"] = {"used": True, "method": "local lesion network + carried contour"}
+    else:
+        ref = refine_on_planning(plan, prior, min_cnr=cfg.min_cnr)
+        final = ref.mask if ref.ok else prior
+        ref_used = bool(ref.ok)
+        entry["planning_refinement"] = {"used": ref_used, "method": "intensity rules", "stats": ref.stats,
+                                        "warnings": ref.warnings}
+        entry["notes"].extend(ref.warnings)
     _save_mask(plan, final, out / "masks" / f"{entry['roi_name']}_planning.nii.gz")
 
     # 5. metrics + reviews
@@ -311,13 +391,15 @@ def _process_target(i: int, f: Finding, diag: CTSeries, plan: CTSeries, anat_d: 
         "reported_size_mm": f.size_mm, "size_ratio_vs_report": round(float(ext.max() / rep_max), 2) if rep_max else None,
         "centroid_planning_mm": [round(float(v), 1) for v in centroid],
         "laterality_measured": _laterality(plan, anat_p, final), "registration_ncc": round(reg.ncc_body, 3),
-        "registration_kind": reg.kind, "refined_on_planning_ct": bool(ref.ok),
+        "registration_kind": reg.kind, "refined_on_planning_ct": ref_used,
+        "second_method_agreement": {"diagnostic": learned_d.get("stats", {}).get("agreement_dice"),
+                                    "planning_vs_carried": learned_p.get("dice_vs_carried")},
         "candidate_score": chosen.score, "adjudication_confidence": decision.confidence,
     }
     entry["metrics"] = metrics
     w = window_for(f.organ, f.attenuation)
     plan_png = overlay_montage(plan, final, w, title=f"{entry['roi_name']} on planning CT (DRAFT)")
-    diag_png = overlay_montage(diag, seg.mask, w, title=f"{entry['roi_name']} on diagnostic CT")
+    diag_png = overlay_montage(diag, diag_mask, w, title=f"{entry['roi_name']} on diagnostic CT")
     (out / "overlays" / f"{entry['roi_name']}_planning.png").write_bytes(plan_png)
     (out / "overlays" / f"{entry['roi_name']}_diagnostic.png").write_bytes(diag_png)
 

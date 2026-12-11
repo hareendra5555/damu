@@ -175,7 +175,7 @@ def test_demo_job_end_to_end_through_api(tmp_path):
         png = c.get(f"/v1/jobs/{jid}/files/overlays/DRAFT_GTV1_planning.png", headers=KEY)
         assert png.headers["content-type"] == "image/png"
         qa = c.get(f"/v1/jobs/{jid}/files/qa_report.json", headers=KEY).json()
-        assert qa["schema_version"] == "1.1" and json.dumps(qa)
+        assert qa["schema_version"] == "1.2" and json.dumps(qa)
 
 
 def test_worker_failure_paths_in_process(tmp_path):

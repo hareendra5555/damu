@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     # --- models -------------------------------------------------------------------------------
     mode: Literal["auto", "live", "offline"] = "auto"
-    claude_model: str = "claude-opus-5-5"
+    claude_model: str = "claude-fable-5-2"
     gemini_model: str = "gemini-4-carbon"
     llm_timeout_s: float = Field(120.0, gt=0, description="per-request timeout")
     llm_max_attempts: int = Field(3, ge=1, le=8)
@@ -23,6 +23,7 @@ class Settings(BaseSettings):
 
     # --- pipeline -----------------------------------------------------------------------------
     deformable: bool = False
+    lesion_model: Literal["auto", "off", "required"] = "auto"  # free local lung-lesion network
     min_cnr: float = 3.0
     coarse_slices: int = Field(16, ge=4, le=64)
     localizer_workers: int = Field(4, ge=1, le=16)

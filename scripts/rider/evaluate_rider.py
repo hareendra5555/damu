@@ -2,6 +2,7 @@
 
 Also reports a yardstick: the oncologist's own test outline carried onto the retest scan with the same alignment.
 Usage: python scripts/rider/evaluate_rider.py CASES_DIR OUT_DIR   (cases from `damu rider-prepare`)
+Models are chosen as in `damu run` (DAMU_MODE, API keys, DAMU_LESION_MODEL).
 """
 import json
 import logging
@@ -9,6 +10,7 @@ import sys
 import time
 from pathlib import Path
 
+from damu.config import get_settings
 from damu.imaging.registration import refine_locally, register, transfer_mask
 from damu.io.dicom_io import load_ct_series
 from damu.pipeline import PipelineConfig, run_pipeline
@@ -20,7 +22,10 @@ for cd in sorted(Path(sys.argv[1] if len(sys.argv) > 1 else "cases").iterdir()):
     info = json.loads((cd / "case.json").read_text())
     out = Path(sys.argv[2] if len(sys.argv) > 2 else "out") / cd.name
     t0 = time.time()
-    qa = run_pipeline(info["diag_ct"], cd / "report.txt", info["planning_ct"], out, PipelineConfig(mode="offline"))
+    # settings come from the environment / .env: with ANTHROPIC_API_KEY set Claude reads the report and adjudicates;
+    # with `pip install "damu[local]"` the free lesion network is the second finder and second outline
+    qa = run_pipeline(info["diag_ct"], cd / "report.txt", info["planning_ct"], out,
+                      PipelineConfig.from_settings(get_settings()))
     dt = time.time() - t0
     t = qa["targets"][0] if qa["targets"] else {}
     ev = evaluate_rtstruct(qa["rtstruct"], info["planning_ct"], cd / "ground_truth/gtv_planning.nii.gz") if qa.get("rtstruct") else None

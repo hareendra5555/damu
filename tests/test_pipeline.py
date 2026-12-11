@@ -45,7 +45,7 @@ def test_live_adapters_with_fake_clients(phantoms, truth, tmp_path):
     fa, fg = FakeAnthropic(), FakeGenai(fenced=True)
     qa = _run(ph, tmp_path, reasoner=ClaudeReasoner(client=fa, audit=audit),
               localizer=GeminiLocalizer(client=fg, audit=audit))
-    assert qa["providers"] == {"reasoner": "claude:claude-opus-5-5", "localizer": "gemini:gemini-4-carbon"}
+    assert qa["providers"] == {"reasoner": "claude:claude-fable-5-2", "localizer": "gemini:gemini-4-carbon"}
     assert qa["status"] == "DRAFT_READY_FOR_PHYSICIAN_REVIEW"
     ev = evaluate_rtstruct(qa["rtstruct"], ph / "planning_ct", ph / "ground_truth/gtv_planning.nii.gz")
     assert ev["dice"] > 0.93

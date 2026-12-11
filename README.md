@@ -28,13 +28,13 @@ into the RTSTRUCT**:
 | Step | Who | What | Why this split |
 |---|---|---|---|
 | 1. Read report | **Claude** | Report → typed lesion records: organ, side, sub-site, size (mm), image refs, attenuation, *is this a treatment target?* (primary/suspicious vs benign/incidental) | Language understanding and clinical judgement about which lesion is the target |
-| 2. Find lesions | **Gemini** | Boxes (`box_2d`, 0–1000) for **every** focal lesion on rendered axial slices, flagging ones matching the description. Coarse survey → native-resolution pass through plausible candidates | Gemini's native object detection |
+| 2. Find lesions | **Gemini** + **local 3D network** | Gemini: boxes (`box_2d`, 0–1000) for **every** focal lesion on rendered axial slices. For lung targets a free on-device 3D lesion network (section 8) also sweeps the lung the report names; its blobs become candidates `N1…` next to Gemini's `C1…` | Two independent finders: a slice-based one that reads the description, and a volumetric one that is specific for lung masses. On unseen real scans the second one found a tumour the first missed |
 | 3. Ground the boxes | deterministic | Boxes → 3D candidates; measured from the CT: true patient side (body midline in DICOM LPS), lung/abdomen context, core/shell HU, size, distance to the referenced image | LLM statements become verifiable numbers |
 | 4. Adjudicate | **Claude** | Picks one `candidate_id` **or abstains**; cannot invent coordinates | Reasoning over conflicting evidence. Abstaining costs a human review; a wrong pick risks a geographic miss |
 | 5. Guard | deterministic | Hard-constraint check (wrong side, air/bone density, opposite attenuation, size ×2.5, lung vs abdomen) overrides any selection | Defence in depth against model error |
-| 6. Delineate | deterministic | Seeded 3D two-class segmentation on the **diagnostic** CT (contrast, thin slices), search region sized from box ∪ reported size | Millimetre-accurate boundaries; LLMs are not reliable at this |
+| 6. Delineate | deterministic + **local 3D network** | Two independent outlines on the **diagnostic** CT, then fused: intensity rules (complete, but leak into vessels and chest wall) and the network's core (very specific, but conservative). The rules' outline is trusted only within 4 mm of the core; the partial-volume rim within 2 mm is added. If the network sees no tumour there the case is flagged; if it sees only a fragment the rules' outline is kept | Millimetre-accurate boundaries; LLMs are not reliable at this, and each method fails differently |
 | 7. Map | deterministic | Rigid (optional B-spline) MI registration diagnostic → planning CT; contour resampled | Different frame of reference and pose |
-| 8. Refine | deterministic | Re-delineate on the planning CT **only if** the lesion is conspicuous there (CNR ≥ 3) and agrees with the mapped prior | e.g. liver lesion on a non-contrast planning CT: keep the contrast CT boundary |
+| 8. Re-draw on the planning CT | **local 3D network** / deterministic | The carried contour says *where*; the planning image says where the edge is *today*. Lung: the network outlines the lesion under the carried contour and the two are fused as in step 6, accepted only if they overlap (Dice ≥ 0.6). Otherwise (or other organs): intensity re-delineation **only if** the lesion is conspicuous (CNR ≥ 3) and agrees with the carried contour | The contour is used on the planning CT. e.g. liver lesion on a non-contrast planning CT: keep the contrast CT boundary |
 | 9. QA | **Claude** (+ vision) & **Gemini** | Both review the overlay montage and measurements (size vs report, side, registration NCC) | Two independent reviewers catch different errors |
 | 10. Write | deterministic | RTSTRUCT bound to planning CT study, frame of reference and every slice SOP UID; `DRAFT_GTV1…` | TPS-importable |
 
@@ -43,13 +43,15 @@ flowchart LR
   R[Report PDF] -->|redacted text| C1[Claude: parse findings]
   D[Diagnostic CT] --> S[Render slices] --> G[Gemini: box lesions]
   C1 -->|target findings| G
+  D --> N[Local 3D lesion network: sweep reported lung]
   G --> F[3D candidates + CT-measured features]
+  N --> F
   C1 --> A[Claude: adjudicate / abstain]
   F --> A --> H{hard-constraint guard}
-  H -->|pass| SEG[3D segmentation on diagnostic CT]
+  H -->|pass| SEG[Two outlines on diagnostic CT: rules + network, fused]
   D --> REG[Registration]
   P[Planning CT] --> REG
-  SEG --> REG --> REF[Refine on planning CT if CNR allows]
+  SEG --> REG --> REF[Re-draw edge on planning CT, cross-checked with carried contour]
   REF --> QA[Claude + Gemini overlay QA] --> RT[RTSTRUCT DRAFT, UNAPPROVED]
 ```
 
@@ -59,7 +61,9 @@ flowchart LR
 git clone https://github.com/hareendra5555/damu.git && cd damu
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[live,service,dev]"     # Python >= 3.10;  or: make install
-pytest -q                                # optional: 63 tests, no keys or network needed
+pip install -e ".[local]"                # optional, recommended for lung: free on-device lesion network
+                                         # (PyTorch; first run downloads ~230 MB of weights; ~6 GB RAM per case)
+pytest -q                                # optional: 78 tests, no keys or network needed
 
 # web app + API on http://localhost:8000  (synthetic demo patients + your own uploads)
 DAMU_API_KEYS=$(python -c "import secrets;print(secrets.token_urlsafe(24))") damu serve --port 8000
@@ -161,7 +165,7 @@ Registration target error: < 0.05 mm. HD95 of 1.25 mm is one planning-CT pixel. 
 `damu evaluate` in offline mode; the same pipeline runs through the live Claude/Gemini adapters in the test
 suite via fake SDK clients.
 
-The test suite (63 tests; `make check`) covers: report parsing and PHI redaction; DICOM
+The test suite (78 tests; `make check`) covers: report parsing and PHI redaction; DICOM
 ingestion (multi-series folders, scouts, multi-frame, RLE-compressed, non-axial, flipped/prone storage);
 malicious zips; registration accuracy; segmentation; RTSTRUCT round trip **cross-checked with rt-utils**;
 both full pipelines against ground truth; the live Claude/Gemini code paths through fake SDK clients;
@@ -184,33 +188,62 @@ the table), and **a radiation oncologist hand-drew the tumour (GTV) on both scan
 | Answer key | the oncologist's **manual** outline on the second scan (never seen by the pipeline) |
 
 ```bash
-bash scripts/rider/get_data.sh                 # 3 patients, ~715 MB, into scripts/rider/raw (needs S3 access)
+bash scripts/rider/get_data.sh                 # 3 development patients, ~715 MB (needs S3 access)
+bash scripts/rider/get_more_data.sh            # 5 held-out patients, ~1.3 GB
 damu rider-prepare --raw scripts/rider/raw --out data/rider
+damu rider-prepare --raw scripts/rider/raw_heldout --out data/rider_heldout
 python scripts/rider/evaluate_rider.py data/rider out/rider
+python scripts/rider/evaluate_rider.py data/rider_heldout out/rider_heldout
 ```
 
-| Patient | Tumour | Damu vs oncologist (Dice) | 95% boundary | Oncologist vs themselves* |
-|---|---|---|---|---|
-| RIDER-1825099523 | 4.9 cm, left upper lobe | **0.91** | 3.4 mm | 0.92 |
-| RIDER-2357766186 | 5.7 cm spiculated, right upper lobe, touches chest wall | **0.75** | 7.6 mm | 0.86 |
-| RIDER-1129164940 | 6.9 cm, right upper lobe, forms the lung's back edge | **0.66** | 17.0 mm | 0.86 |
-| Mean | | **0.77** | | 0.88 |
+Dice = overlap with the oncologist's outline on the second scan (1.0 = identical); 95% boundary = distance
+within which 95% of the two edges agree. "Before" is the previous version (image-model stand-in + intensity
+rules only); "now" adds the free local 3D lesion network as second finder and second outline (section 8), with
+Claude Fable 5.2 reading the report, choosing the candidate and reviewing the result.
 
-*The oncologist's own first-scan outline carried onto the second scan with the same alignment: how far a doctor's
-outline of the same tumour moves between two scans. Each case ran in about 70 s (offline stand-ins for Claude
-and Gemini).
+| Patient | Set | Before: Dice | **Now: Dice** | Now: 95% boundary | Oncologist vs themselves*: Dice / 95% boundary |
+|---|---|---|---|---|---|
+| RIDER-1825099523 | development | 0.91 | **0.92** | 2.0 mm | 0.92 / 1.7 mm |
+| RIDER-2357766186 (spiculated, cavitated) | development | 0.75 | **0.76** | 18.1 mm | 0.86 / 3.6 mm |
+| RIDER-1129164940 (on the chest wall) | development | 0.66 | **0.91** | 2.8 mm | 0.86 / 8.7 mm |
+| RIDER-1332496276 | held-out† | 0.00 (wrong object) | **0.89** | 3.0 mm | 0.88 / 2.9 mm |
+| RIDER-1346917136 | held-out | 0.93 | **0.95** | 2.1 mm | 0.95 / 1.7 mm |
+| RIDER-1532432635 | held-out | 0.52 | **0.88** | 4.7 mm | 0.91 / 3.0 mm |
+| RIDER-2151469008 | held-out | no contour (abstained) | **0.84** | 8.9 mm | 0.85 / 5.1 mm |
+| RIDER-3023568408 (5 cc) | held-out | no contour (abstained) | **0.84** | 2.2 mm | 0.79 / 4.4 mm |
+| Mean, 5 held-out | | | **0.88** | median 3.0 mm | 0.88 / median 3.0 mm |
+| Mean, all 8 | | | **0.87** | median 2.9 mm | 0.88 / median 3.3 mm |
 
-Real scans exposed problems the synthetic patients could not, each fixed at its root and covered by tests:
-memory (each CT now held once, ~2x less), alignment (low-resolution multi-start search for the table shift:
-378 s and failing, down to about 20 s), **breathing** (a tumour-centred match after the whole-body alignment
-found patient 2's tumour 12 mm higher on the second scan, lifting the doctor-vs-doctor yardstick from 0.41 to
-0.92), outlines leaking into the chest wall (lung-hull limit), a thread-safety bug, and the converter
-accidentally grading against the dataset's *automatic* outline instead of the oncologist's.
+*The oncologist's own first-scan outline carried onto the second scan with Damu's alignment: how far a doctor's
+outline of the same tumour moves between two scans. It is a yardstick, not a ceiling: it includes alignment
+error, which Damu avoids by re-drawing the edge on the second scan.
+†Method frozen on the 3 development patients, then run on the held-out set. The first held-out patient exposed
+that the image-model stand-in can pick the wrong object (the new cross-check flagged it, but the contour was
+wrong), which led to adding the network as a second *finder*. The other four held-out patients were run once,
+after that change, and were never used for tuning.
 
-**Caveats.** Three patients, and the fixes were developed while looking at them: these numbers are not a
-validation. `scripts/rider/get_more_data.sh` fetches 5 further patients for a held-out test. The weakest part
-on real CT is the offline stand-in for Gemini (a classical detector); the remaining errors on patients 1 and 3
-are at tumours pressed against the chest wall, where the boundary engine (section 9.2) is the next upgrade.
+Each case takes about 5–6.5 minutes on two CPU cores (about 3.5 of them in the lesion network; seconds on a
+GPU) and peaks near 6 GB RAM.
+
+What the real scans taught, each fixed at its root and covered by tests:
+
+* **Where the error was.** Per-stage scoring showed the loss was in drawing the edge on the *first* scan
+  (0.68 and 0.74 on two patients), not in carrying it across. That pointed at the boundary engine.
+* **Two outlines beat one.** The network's outline is almost never wrong where it marks tumour (98–100% inside the
+  oncologist's outline on the development patients) but it is conservative; the intensity rules are complete but leak. Fusing them
+  (step 6) took the chest-wall patient from 0.66 to 0.91.
+* **The finder matters more than the edge.** On unseen patients the stand-in finder chose a wrong object once
+  and could not decide twice. The network's sweep of the reported lung found one clean candidate in every case.
+* **A learned model needs its context.** With a smaller input tile the network found *nothing* in the cavitated
+  tumour; Damu therefore always gives it a full tile and skips it, loudly, when memory does not allow that.
+* Earlier lessons still hold: single-copy CT memory, multi-start alignment, the tumour-centred match for
+  **breathing**, the lung-hull limit, and grading only against the oncologist's *manual* outlines.
+
+**Caveats.** Eight patients from one public collection: this is evidence, not a validation. Reports were
+constructed from the outlines (real reports are messier). The network's training data (1353 scans, partly
+LIDC-IDRI) is not fully documented, so overlap with RIDER cannot be excluded. Gemini itself was not run
+(section 9.3). The remaining weak case is the spiculated, cavitated tumour: the draft covers its bulk but
+misses a medial arm (95% boundary 18 mm), and the reviewers did not flag it.
 
 ## 7. Safety design
 
@@ -226,7 +259,14 @@ are at tumours pressed against the chest wall, where the boundary engine (sectio
 
 ## 8. Model choices
 
-* Claude: `claude-opus-5-5` (default). Structured output via forced tool use.
+* Claude: `claude-fable-5-2` (default). Structured output via the API's JSON outputs (`output_config`).
+* **Free on-device lesion network** (`pip install "damu[local]"`, `--lesion-model auto|off|required`): the open
+  lung-nodule nnU-Net distributed with TotalSegmentator (ResEnc-L, 100 M parameters, trained on 1353 CT scans).
+  Damu runs it itself, tile by tile (`damu/imaging/nodule_net.py`): no scan leaves the machine, no key, no quota.
+  One tile needs about 4 GB RAM and 30 s on two CPU cores (a second or two on a GPU); a lung case makes one sweep
+  (2–4 tiles) plus one tile per scan. If memory is short the model is skipped and the QA report says so. It
+  replaces Gemini as the *finder* for lung targets when no Gemini key is set, and adds the second outline either
+  way. Lung only: other organs use Gemini (or the offline stand-in) and the intensity rules.
 * Gemini: `gemini-4-carbon` (Google's "multimodal precision" tier as of Nov 2026; `gemini-4-hydrogen` is
   cheaper and faster). Uses `response_json_schema`, `media_resolution=HIGH`, and the documented
   `box_2d = [ymin, xmin, ymax, xmax]` 0–1000 convention.
@@ -235,15 +275,18 @@ are at tumours pressed against the chest wall, where the boundary engine (sectio
 
 ## 9. Limitations and next steps (honest list)
 
-1. **Validated on phantoms only.** Before any clinical use: retrospective validation on institutional cases
+1. **Not clinically validated** (phantoms plus eight public patients). Before any clinical use: retrospective validation on institutional cases
    (radiologist CT + report + approved clinical GTV), stratified by site, with Dice/HD95, geographic-miss
    rate and abstention rate as endpoints; then regulatory pathway (SaMD).
-2. **Boundary engine.** The classical two-class segmenter is accurate for well-demarcated lesions, but it
-   can leak where the tumour abuts tissue of similar density (chest wall, mediastinum, unenhanced organs).
-   `segment_lesion` is the plug-in point for a promptable medical segmenter (MedSAM-2 / nnU-Net-based),
-   prompted with the same fused box.
-3. **Live-model performance on real CT is unmeasured here** (no API access from the build sandbox). The
-   adapters are exercised end to end with fake clients. Measure Gemini box recall on your data first.
+2. **Boundary engine.** Lung targets now get a second, learned outline (section 8). Other organs still rely on
+   the classical two-class segmenter, which can leak where a tumour abuts tissue of similar density.
+   `_learned_fusion` in `damu/pipeline.py` is the plug-in point for further organ-specific or promptable models
+   (e.g. MedSAM-2 prompted with the fused box); the fusion and cross-check logic is model-agnostic.
+   The lung network is unstable on spiculated, cavitated tumours (it needs a full 14 cm tile of context and
+   still outlines only part of such a mass): that case is the lowest score in the table above.
+3. **Gemini on real CT is unmeasured here.** Claude was run live on the RIDER patients; Gemini's free tier
+   (20 requests a day) cannot finish one patient, so the slice-based finder in the results above is the offline
+   stand-in. Measure Gemini box recall on your data before relying on it.
 4. **Interval change** between the diagnostic and planning scans (growth, response, atelectasis) is handled
    only partially (planning-CT refinement + agreement check). Large changes are flagged, not solved.
 5. Not yet supported: MR inputs, multiphase CT, nodal GTVn from station descriptions, Enhanced (multi-frame)
