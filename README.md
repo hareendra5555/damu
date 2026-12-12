@@ -62,8 +62,8 @@ git clone https://github.com/hareendra5555/damu.git && cd damu
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[live,service,dev]"     # Python >= 3.10;  or: make install
 pip install -e ".[local]"                # optional, recommended for lung: free on-device lesion network
-                                         # (PyTorch; first run downloads ~230 MB of weights; ~6 GB RAM per case)
-pytest -q                                # optional: 78 tests, no keys or network needed
+                                         # (PyTorch; first run downloads ~765 MB of weights; ~6 GB RAM per case)
+pytest -q                                # optional: 80 tests, no keys or network needed
 
 # web app + API on http://localhost:8000  (synthetic demo patients + your own uploads)
 DAMU_API_KEYS=$(python -c "import secrets;print(secrets.token_urlsafe(24))") damu serve --port 8000
@@ -76,9 +76,17 @@ damu evaluate --rtstruct out/lung/RTSTRUCT_DAMU_DRAFT.dcm --planning-ct data/lun
               --reference data/lung/ground_truth/gtv_planning.nii.gz
 ```
 
-Models: set `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` to use Claude and Gemini. Without them (or with
+Models: set `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` to use Claude and Gemini, either as environment
+variables or as lines in a `.env` file in the folder you run Damu from. Without them (or with
 `--mode offline`) deterministic stand-ins run, so everything works without keys. All settings are
-environment variables; see [`.env.example`](.env.example).
+environment variables; see [`.env.example`](.env.example). `qa_report.json` records which models ran
+(`providers`) and where the lesion network ran (`lesion_device`).
+
+Apple-silicon Macs: PyTorch has no fast CPU path for 3D convolutions there, so the lesion network takes
+15 to 30 minutes per patient on the CPU (about 5 minutes on a 2-core x86 machine). Set
+`DAMU_LESION_DEVICE=mps` (or `--lesion-device mps`) to run it on the Mac's GPU; this needs PyTorch 2.8 or
+newer and is opt-in because it has not been validated against the CPU results yet. If the GPU run fails,
+Damu continues on the CPU.
 
 Low-cost setup: `DAMU_GEMINI_MODEL=gemini-4-hydrogen` (has a free tier on the Gemini API; free-tier
 prompts may be used by Google, so use it only with public, anonymised data such as RIDER) and
@@ -165,7 +173,7 @@ Registration target error: < 0.05 mm. HD95 of 1.25 mm is one planning-CT pixel. 
 `damu evaluate` in offline mode; the same pipeline runs through the live Claude/Gemini adapters in the test
 suite via fake SDK clients.
 
-The test suite (78 tests; `make check`) covers: report parsing and PHI redaction; DICOM
+The test suite (80 tests; `make check`) covers: report parsing and PHI redaction; DICOM
 ingestion (multi-series folders, scouts, multi-frame, RLE-compressed, non-axial, flipped/prone storage);
 malicious zips; registration accuracy; segmentation; RTSTRUCT round trip **cross-checked with rt-utils**;
 both full pipelines against ground truth; the live Claude/Gemini code paths through fake SDK clients;

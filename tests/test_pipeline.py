@@ -145,3 +145,30 @@ def test_orientation_independence(phantoms, tmp_path):
     assert cb["center_mm"] == pytest.approx(ca["center_mm"], abs=0.5)
     ev = evaluate_rtstruct(b["rtstruct"], ph / "planning_ct", ph / "ground_truth/gtv_planning.nii.gz")
     assert ev["dice"] > 0.93
+
+
+def test_api_keys_in_env_file_select_live_providers(monkeypatch, tmp_path):
+    """A key kept in .env must switch the reasoner to Claude; a variable already in the environment wins."""
+    import os
+
+    from damu.pipeline import PipelineConfig, make_providers
+
+    env = tmp_path / ".env"
+    env.write_text("ANTHROPIC_API_KEY=from-file\nDAMU_CLAUDE_MODEL=claude-fable-5-2  # comment\nGEMINI_API_KEY=\n")
+    for k in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.setenv(k, "x")  # registered with monkeypatch so the value loaded below is undone after the test
+        monkeypatch.delenv(k)
+    audit = AuditLog(tmp_path / "audit")
+
+    monkeypatch.setenv("DAMU_ENV_FILE", "")
+    reasoner, localizer = make_providers(PipelineConfig(), audit)
+    assert type(reasoner).__name__ == "RuleBasedReasoner"
+
+    monkeypatch.setenv("DAMU_ENV_FILE", str(env))
+    reasoner, localizer = make_providers(PipelineConfig(), audit)
+    assert type(reasoner).__name__ == "ClaudeReasoner"
+    assert type(localizer).__name__ == "ClassicalLocalizer"  # empty GEMINI_API_KEY= line is not a key
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "from-shell")
+    make_providers(PipelineConfig(), audit)
+    assert os.environ["ANTHROPIC_API_KEY"] == "from-shell"

@@ -1,6 +1,7 @@
 """Runtime settings, read from environment variables prefixed ``DAMU_`` (or a .env file)."""
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -24,6 +25,7 @@ class Settings(BaseSettings):
     # --- pipeline -----------------------------------------------------------------------------
     deformable: bool = False
     lesion_model: Literal["auto", "off", "required"] = "auto"  # free local lung-lesion network
+    lesion_device: Literal["auto", "cpu", "cuda", "mps"] = "auto"  # mps = Apple-silicon GPU (opt-in)
     min_cnr: float = 3.0
     coarse_slices: int = Field(16, ge=4, le=64)
     localizer_workers: int = Field(4, ge=1, le=16)
@@ -53,6 +55,21 @@ class Settings(BaseSettings):
         return {k.strip() for k in self.api_keys.split(",") if k.strip()}
 
 
+def load_env_file() -> None:
+    """Copy the lines of ``.env`` into the process environment; variables that are already set win.
+
+    ``Settings`` reads only its own ``DAMU_*`` fields from ``.env``. The provider SDKs and provider selection look for
+    ``ANTHROPIC_API_KEY`` / ``GEMINI_API_KEY`` in the environment, so without this a key kept in ``.env`` is ignored
+    and Damu silently runs on the offline stand-ins. ``DAMU_ENV_FILE`` names another file; empty disables loading.
+    """
+    path = os.environ.get("DAMU_ENV_FILE", ".env")
+    if path and Path(path).is_file():
+        from dotenv import load_dotenv
+
+        load_dotenv(path, override=False)
+
+
 @lru_cache
 def get_settings() -> Settings:
+    load_env_file()
     return Settings()

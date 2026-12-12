@@ -29,7 +29,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from pydantic import BaseModel, Field
 
 from damu import __version__
-from damu.config import Settings, get_settings
+from damu.config import Settings, get_settings, load_env_file
 from damu.logging_utils import configure_logging, request_id_var
 from damu.service.jobs import JobStore
 from damu.service.runner import Runner
@@ -75,6 +75,7 @@ def _provider_mode(s: Settings) -> dict:
 
 
 def create_app(settings: Settings | None = None, *, start_runner: bool = True) -> FastAPI:
+    load_env_file()  # API keys kept in .env
     s = settings or get_settings()
     configure_logging(s.log_level, s.log_json)
     store = JobStore(s.data_dir)

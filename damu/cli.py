@@ -41,6 +41,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--lesion-model", choices=["auto", "off", "required"], default=None,
                    help="free local 3D lung-lesion network (pip install 'damu[local]'): second finder and second "
                         "delineation. auto = use it when installed")
+    r.add_argument("--lesion-device", choices=["auto", "cpu", "cuda", "mps"], default=None,
+                   help="where the lesion network runs. auto = NVIDIA GPU if present, else CPU; mps = the GPU of an "
+                        "Apple-silicon Mac (much faster than its CPU)")
     r.add_argument("--coarse-slices", type=int, default=None)
     r.add_argument("--no-visual-review", action="store_true")
     r.add_argument("--allow-patient-mismatch", action="store_true")
@@ -85,6 +88,8 @@ def main(argv: list[str] | None = None) -> int:
             overrides["deformable"] = True
         if a.lesion_model:
             overrides["lesion_model"] = a.lesion_model
+        if a.lesion_device:
+            overrides["lesion_device"] = a.lesion_device
         cfg = PipelineConfig.from_settings(get_settings(), **overrides)
         if a.coarse_slices is not None:
             cfg.search = SearchConfig(coarse_slices=a.coarse_slices, workers=cfg.search.workers)

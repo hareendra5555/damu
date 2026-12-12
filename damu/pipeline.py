@@ -42,7 +42,7 @@ class PipelineError(RuntimeError):
     pass
 
 
-QA_SCHEMA_VERSION = "1.2"
+QA_SCHEMA_VERSION = "1.3"
 ProgressFn = Callable[[str], None]
 
 
@@ -54,6 +54,7 @@ class PipelineConfig:
     send_pdf: bool = False  # send the raw PDF (contains PHI) to Claude instead of redacted text
     deformable: bool = False
     lesion_model: str = "auto"  # auto | off | required: free local lung-lesion network (damu[local])
+    lesion_device: str = "auto"  # auto | cpu | cuda | mps: where that network runs (mps = Apple-silicon GPU)
     min_cnr: float = 3.0
     allow_patient_mismatch: bool = False
     visual_review: bool = True
@@ -67,8 +68,8 @@ class PipelineConfig:
     @classmethod
     def from_settings(cls, s: Settings, **overrides) -> PipelineConfig:
         cfg = cls(mode=s.mode, claude_model=s.claude_model, gemini_model=s.gemini_model, send_pdf=s.send_pdf,
-                  deformable=s.deformable, lesion_model=s.lesion_model, min_cnr=s.min_cnr, llm_timeout_s=s.llm_timeout_s,
-                  llm_max_attempts=s.llm_max_attempts, max_model_calls=s.max_model_calls_per_job,
+                  deformable=s.deformable, lesion_model=s.lesion_model, lesion_device=s.lesion_device,
+                  min_cnr=s.min_cnr, llm_timeout_s=s.llm_timeout_s, llm_max_attempts=s.llm_max_attempts, max_model_calls=s.max_model_calls_per_job,
                   search=SearchConfig(coarse_slices=s.coarse_slices, workers=s.localizer_workers))
         for k, v in overrides.items():
             setattr(cfg, k, v)
@@ -77,8 +78,10 @@ class PipelineConfig:
 
 def make_providers(cfg: PipelineConfig, audit: AuditLog,
                    budget: CallBudget | None = None) -> tuple[ReportReasoner, ImageLocalizer]:
+    from damu.config import load_env_file
     from damu.llm.offline import ClassicalLocalizer, RuleBasedReasoner
 
+    load_env_file()  # API keys kept in .env
     has_claude = bool(os.environ.get("ANTHROPIC_API_KEY"))
     has_gemini = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
     if cfg.mode == "live" and not (has_claude and has_gemini):
@@ -193,6 +196,7 @@ def run_pipeline(diag_dir, report_path, planning_dir, out_dir, cfg: PipelineConf
         return qa
 
     if cfg.lesion_model != "off" and any(f.organ == "lung" for f in targets):
+        nodule_net.set_device(cfg.lesion_device)
         nodule_net.warm_up()  # load the local lesion network before the heavy imaging steps fill memory
     say("segmenting anatomy")
     anat_d = compute_anatomy(diag)
@@ -229,6 +233,7 @@ def run_pipeline(diag_dir, report_path, planning_dir, out_dir, cfg: PipelineConf
         qa["status"] = "DRAFT_READY_FOR_PHYSICIAN_REVIEW"
     else:
         qa["status"] = "DRAFT_NEEDS_ATTENTION"
+    qa["lesion_device"] = nodule_net.device_name()  # cpu | cuda | mps; None when the network was not used
     _finish(out, qa)
     return qa
 

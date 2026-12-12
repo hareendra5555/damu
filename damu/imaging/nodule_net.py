@@ -73,6 +73,39 @@ class _Model:
 
 _lock = threading.Lock()
 _model: _Model | None = None
+_device_request = "auto"
+DEVICES = ("auto", "cpu", "cuda", "mps")
+
+
+def set_device(name: str | None) -> None:
+    """Where the network runs. auto = an NVIDIA GPU when present, otherwise the CPU.
+
+    "mps" (the GPU of an Apple-silicon Mac) is opt-in: PyTorch has no fast CPU path for 3D convolutions on those
+    machines, so the CPU takes minutes per tile there. If a GPU run fails, inference continues on the CPU.
+    """
+    global _device_request, _model
+    name = (name or "auto").lower()
+    if name not in DEVICES:
+        raise ValueError(f"lesion device must be one of {DEVICES}, not {name!r}")
+    with _lock:
+        if name != _device_request:
+            _device_request, _model = name, None
+
+
+def device_name() -> str | None:
+    """Device the loaded network is on (after a fallback this is "cpu"); None before the first use."""
+    return str(_model.device.type) if _model is not None else None
+
+
+def _pick_device(torch: Any) -> Any:
+    want = _device_request
+    if want in ("auto", "cuda") and torch.cuda.is_available():
+        return torch.device("cuda")
+    if want == "mps" and torch.backends.mps.is_available():
+        return torch.device("mps")
+    if want in ("cuda", "mps"):
+        log.warning("lesion network: %s requested but not available here; using the CPU", want)
+    return torch.device("cpu")
 
 
 def _weights_dir() -> Path:
@@ -82,7 +115,7 @@ def _weights_dir() -> Path:
     root = Path(get_weights_dir())
     hits = sorted(root.glob("Dataset913_lung_nodules/*3d_fullres"))
     if not hits:
-        log.info("downloading lung-nodule network weights (one-off, ~230 MB)")
+        log.info("downloading lung-nodule network weights (one-off, ~765 MB)")
         download_pretrained_weights(TASK_ID)
         hits = sorted(root.glob("Dataset913_lung_nodules/*3d_fullres"))
     if not hits:
@@ -99,7 +132,7 @@ def _get_model() -> _Model:
         import totalsegmentator.nnunet  # noqa: F401  (registers the trainer class the weights were saved with)
         from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
 
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        device = _pick_device(torch)
         p = nnUNetPredictor(perform_everything_on_device=False, device=device, verbose=False, allow_tqdm=False)
         p.initialize_from_trained_model_folder(str(_weights_dir()), use_folds=(0,),
                                                checkpoint_name="checkpoint_final.pth")
@@ -186,6 +219,22 @@ def _starts(size: int, tile: int, overlap: float = 0.5) -> list[int]:
     return sorted({int(round(v)) for v in np.linspace(0, size - tile, n)})
 
 
+def _infer(m: _Model, t: Any) -> np.ndarray:
+    """Softmax probabilities for one tile. A failure on a GPU (unsupported operation, out of memory) moves the
+    network to the CPU and repeats the tile, so a run is slower but never lost."""
+    import torch
+
+    try:
+        return torch.softmax(m.net(t.to(m.device))[0].float(), dim=0).cpu().numpy()
+    except (RuntimeError, NotImplementedError) as e:
+        if m.device.type == "cpu":
+            raise
+        log.warning("lesion network failed on %s (%s); continuing on the CPU", m.device.type, str(e)[:200])
+        m.net.to("cpu")
+        m.device = torch.device("cpu")
+        return torch.softmax(m.net(t)[0].float(), dim=0).numpy()
+
+
 def _forward(m: _Model, x: np.ndarray, tile: tuple[int, int, int], overlap: float = 0.5) -> np.ndarray:
     """Softmax probabilities (3, z, y, x) for a normalised volume, tiled so memory stays bounded."""
     import torch
@@ -199,8 +248,7 @@ def _forward(m: _Model, x: np.ndarray, tile: tuple[int, int, int], overlap: floa
             for y0 in _starts(xp.shape[1], tile[1], overlap):
                 for x0 in _starts(xp.shape[2], tile[2], overlap):
                     sl = (slice(z0, z0 + tile[0]), slice(y0, y0 + tile[1]), slice(x0, x0 + tile[2]))
-                    t = torch.from_numpy(np.ascontiguousarray(xp[sl]))[None, None].to(m.device)
-                    out = torch.softmax(m.net(t)[0].float(), dim=0).cpu().numpy()
+                    out = _infer(m, torch.from_numpy(np.ascontiguousarray(xp[sl]))[None, None])
                     acc[(slice(None), *sl)] += out
                     cnt[sl] += 1
     return (acc / cnt)[:, : x.shape[0], : x.shape[1], : x.shape[2]]

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "damu"
-version = "0.2.0"
+version = "0.2.1"
 description = "Draft radiotherapy GTV contours from diagnostic CT + radiology report via Claude/Gemini model fusion"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,6 +20,7 @@ dependencies = [
   "pypdf>=4.0",
   "reportlab>=4.0",
   "pydantic-settings>=2.2",
+  "python-dotenv>=1.0",
   "pylibjpeg>=2.0",
   "pylibjpeg-libjpeg>=2.1",
   "pylibjpeg-openjpeg>=2.3",

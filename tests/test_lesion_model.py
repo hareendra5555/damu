@@ -182,3 +182,35 @@ def test_finder_sweeps_the_reported_lung_only(phantoms):
                               [cand("N1", [0, 0, 0], 0.8, ["3D lesion network"])])
     assert [c.candidate_id for c in merged] == ["N1", "C2"]  # C1 is the same lesion as N1: merged into it
     assert "also found by the image model" in merged[0].labels
+
+
+def test_device_choice_and_gpu_failure_falls_back_to_cpu(monkeypatch):
+    """auto never picks the Apple GPU by itself; a tile that fails on a GPU is repeated on the CPU."""
+    torch = pytest.importorskip("torch")
+    from damu.imaging import nodule_net
+
+    monkeypatch.setattr(nodule_net, "_device_request", "auto")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: True)
+    assert nodule_net._pick_device(torch).type == "cpu"
+    monkeypatch.setattr(nodule_net, "_device_request", "mps")
+    assert nodule_net._pick_device(torch).type == "mps"
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
+    assert nodule_net._pick_device(torch).type == "cpu"
+    with pytest.raises(ValueError):
+        nodule_net.set_device("tpu")
+
+    class Net(torch.nn.Module):
+        calls = 0
+
+        def forward(self, x):
+            Net.calls += 1
+            if x.device.type != "cpu":
+                raise RuntimeError("operation not supported on this device")
+            return torch.stack([x[0, 0] * 0, x[0, 0] * 0 + 1, x[0, 0] * 0 + 3])[None]
+
+    m = nodule_net._Model(net=Net(), device=torch.device("meta"), spacing=np.ones(3), clip=(0.0, 1.0), mean=0.0, std=1.0)
+    out = nodule_net._infer(m, torch.zeros(1, 1, 2, 3, 4))
+    assert m.device.type == "cpu" and Net.calls == 2
+    assert out.shape == (3, 2, 3, 4) and out.argmax(0).min() == 2
+    assert abs(float(out.sum(0).mean()) - 1.0) < 1e-5

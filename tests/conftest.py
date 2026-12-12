@@ -1,7 +1,10 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
+
+os.environ["DAMU_ENV_FILE"] = ""  # tests never read a developer's .env (it may hold real API keys)
 
 from damu.phantom import make_phantom
 
