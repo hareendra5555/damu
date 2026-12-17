@@ -12,4 +12,4 @@ Every output is an UNAPPROVED draft that must be reviewed and edited by the trea
 radiation oncologist. Damu is a research prototype, not a medical device.
 """
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"

@@ -63,7 +63,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[live,service,dev]"     # Python >= 3.10;  or: make install
 pip install -e ".[local]"                # optional, recommended for lung: free on-device lesion network
                                          # (PyTorch; first run downloads ~765 MB of weights; ~6 GB RAM per case)
-pytest -q                                # optional: 80 tests, no keys or network needed
+pytest -q                                # optional: 85 tests, no keys or network needed
 
 # web app + API on http://localhost:8000  (synthetic demo patients + your own uploads)
 DAMU_API_KEYS=$(python -c "import secrets;print(secrets.token_urlsafe(24))") damu serve --port 8000
@@ -173,7 +173,7 @@ Registration target error: < 0.05 mm. HD95 of 1.25 mm is one planning-CT pixel. 
 `damu evaluate` in offline mode; the same pipeline runs through the live Claude/Gemini adapters in the test
 suite via fake SDK clients.
 
-The test suite (80 tests; `make check`) covers: report parsing and PHI redaction; DICOM
+The test suite (85 tests; `make check`) covers: report parsing and PHI redaction; DICOM
 ingestion (multi-series folders, scouts, multi-frame, RLE-compressed, non-axial, flipped/prone storage);
 malicious zips; registration accuracy; segmentation; RTSTRUCT round trip **cross-checked with rt-utils**;
 both full pipelines against ground truth; the live Claude/Gemini code paths through fake SDK clients;
@@ -221,6 +221,24 @@ Claude Fable 5.2 reading the report, choosing the candidate and reviewing the re
 | RIDER-3023568408 (5 cc) | held-out | no contour (abstained) | **0.84** | 2.2 mm | 0.79 / 4.4 mm |
 | Mean, 5 held-out | | | **0.88** | median 3.0 mm | 0.88 / median 3.0 mm |
 | Mean, all 8 | | | **0.87** | median 2.9 mm | 0.88 / median 3.3 mm |
+
+**Five scores and a paired test.** `damu evaluate` and the RIDER script report the five scores commonly used for
+radiotherapy auto-segmentation: Dice (DSC), 95th-percentile Hausdorff distance (HD95), mean distance to agreement
+(MDA), centre-of-mass error (COME) and volume ratio (VR = predicted / reference volume).
+`python scripts/rider/compare_stats.py real_results.json` compares Damu with the oncologist's repeat outline on each
+score (Wilcoxon signed-rank, paired by patient, Holm-corrected across the five scores). On the 8 patients:
+
+| Score | Damu mean / median | Oncologist repeat mean / median | p | p (Holm) |
+|---|---|---|---|---|
+| DSC | 0.874 / 0.888 | 0.879 / 0.874 | 0.95 | 1.00 |
+| HD95 (mm) | 5.47 / 2.88 | 3.89 / 3.30 | 0.46 | 1.00 |
+| MDA (mm) | 1.36 / 1.05 | 1.07 / 1.02 | 0.45 | 1.00 |
+| COME (mm) | 1.41 / 0.78 | 1.90 / 1.41 | 0.38 | 1.00 |
+| VR | 1.07 / 1.12 | 1.03 / 0.99 | 0.38 | 1.00 |
+
+No score differs significantly, but with 8 patients the test has little power. Damu's outline is larger than the
+oncologist's in 6 of 8 patients (median VR 1.12). The mean HD95 is pulled up by one patient (18.2 mm, the cavitated
+tumour).
 
 *The oncologist's own first-scan outline carried onto the second scan with Damu's alignment: how far a doctor's
 outline of the same tumour moves between two scans. It is a yardstick, not a ceiling: it includes alignment
@@ -319,7 +337,7 @@ damu/
   fusion/   localize.py            coarse-to-fine slice search;  candidates.py  3D grounding + scoring + guard
   imaging/  anatomy.py, registration.py, segmentation.py, render.py
   service/  app.py (API + UI), jobs.py (SQLite store), runner.py (dispatcher), worker.py, static/index.html
-  qa/       evaluate.py            Dice / HD95 / centroid error
+  qa/       evaluate.py            Dice, HD95, MDA, centre-of-mass error, volume ratio
   phantom.py                       synthetic patients with ground truth
 deploy/                            docker-compose.yml, huggingface/deploy.py;   render.yaml, Dockerfile
 tests/                             pytest suite (fakes.py = fake Anthropic / google-genai clients)

@@ -58,5 +58,6 @@ for cd in sorted(c for c in cases.iterdir() if (c / "case.json").is_file()):
     results_file.write_text(json.dumps(list(res.values()), indent=1, default=str))
     print(json.dumps({k: r[k] for k in ("patient", "status", "seconds", "reasoner", "lesion_device", "chosen",
                                         "blocking", "reg_ncc")}))
-    print("   damu:", ev and {k: ev[k] for k in ("dice", "hd95_mm", "centroid_error_mm", "volume_pred_cc", "volume_ref_cc")})
-    print("   doctor vs doctor:", {k: doc[k] for k in ("dice", "hd95_mm", "centroid_error_mm")})
+    keys = ("dice", "hd95_mm", "mda_mm", "centroid_error_mm", "volume_ratio")
+    print("   damu:", ev and {k: ev[k] for k in (*keys, "volume_pred_cc", "volume_ref_cc")})
+    print("   doctor vs doctor:", {k: doc[k] for k in keys})

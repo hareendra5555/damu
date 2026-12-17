@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "damu"
-version = "0.2.1"
+version = "0.2.2"
 description = "Draft radiotherapy GTV contours from diagnostic CT + radiology report via Claude/Gemini model fusion"
 readme = "README.md"
 requires-python = ">=3.10"
